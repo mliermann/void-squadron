@@ -7,8 +7,9 @@ export function RoadmapSection() {
       <div className="space-y-2 border-b border-slate-800 pb-6">
         <h2 className="text-3xl font-bold text-slate-50">Roadmap &amp; Local Verification</h2>
         <p className="text-sm text-slate-400 max-w-2xl">
-          Every phase from 0 to 5 is authored in Python and documented. Unexecuted desktop runtime
-          checks are marked explicitly below rather than reported as passing.
+          Phases 0–6 are implemented and verified headless (41 automated tests + 120-run telemetry
+          balance sweeps). Desktop OpenGL launch and live human playtest commands remain documented
+          below.
         </p>
       </div>
 

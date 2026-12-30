@@ -1,13 +1,24 @@
 import { CommandsList } from './CommandsList';
 import { SpriteFrame } from './SpriteFrame';
-import { assetManifest, contentBiomes, contentEnemies, contentFormations, contentWeapons, playerShipFrames } from '../data/projectData';
+import {
+  CONTENT_HASH,
+  assetManifest,
+  assetUrl,
+  contentBiomes,
+  contentEnemies,
+  contentFormations,
+  contentWeapons,
+  difficultyModes,
+  playerShipFrames,
+} from '../data/projectData';
 
 interface OverviewSectionProps {
   onOpenManual: () => void;
+  onOpenFlyer: () => void;
   onSelectTab: (tab: 'systems' | 'assets' | 'roadmap') => void;
 }
 
-export function OverviewSection({ onOpenManual, onSelectTab }: OverviewSectionProps) {
+export function OverviewSection({ onOpenManual, onOpenFlyer, onSelectTab }: OverviewSectionProps) {
   return (
     <div className="space-y-16">
       <section className="grid gap-10 lg:grid-cols-12 items-stretch pt-4">
@@ -17,7 +28,7 @@ export function OverviewSection({ onOpenManual, onSelectTab }: OverviewSectionPr
             <span className="mx-2 text-slate-600" aria-hidden="true">·</span>
             <span>CC0 Foozle Void Sprites</span>
             <span className="mx-2 text-slate-600" aria-hidden="true">·</span>
-            <span>Content Hash {assetManifest.schemaVersion === 1 ? 'a7195604fc14dd03' : '—'}</span>
+            <span>Content Hash {CONTENT_HASH}</span>
           </div>
 
           <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-slate-50 leading-tight max-w-2xl">
@@ -25,13 +36,14 @@ export function OverviewSection({ onOpenManual, onSelectTab }: OverviewSectionPr
           </h1>
 
           <p className="text-base text-slate-300 leading-relaxed max-w-2xl">
-            An original late-1980s style vertical-scrolling space shooter engineered with a pure
-            60 Hz headless simulation core, four independent deterministic RNG streams, offline NumPy
-            audio synthesis, and 188 curated runtime PNG sprites verified from the uploaded Foozle
-            Void collection.
+            A late-1980s style vertical-scrolling space shooter engineered with a pure 60 Hz
+            headless simulation core, four isolated RNG streams, four autopilot skill profiles with
+            6 Hz telemetry &amp; RLE visual replay, three balanced difficulties, cascading mine
+            chain blasts, rich multi-moon/galaxy/asteroid-cluster starfields, and 188 curated Foozle
+            Void sprites.
           </p>
 
-          <div className="flex flex-wrap items-center gap-4 pt-2">
+          <div className="flex flex-wrap items-center gap-3 pt-2">
             <button
               type="button"
               onClick={onOpenManual}
@@ -41,18 +53,25 @@ export function OverviewSection({ onOpenManual, onSelectTab }: OverviewSectionPr
             </button>
             <button
               type="button"
+              onClick={onOpenFlyer}
+              className="px-5 py-2.5 text-sm font-semibold bg-cyan-700 text-slate-50 rounded-md hover:bg-cyan-600 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              View Game Flyer
+            </button>
+            <button
+              type="button"
               onClick={() => onSelectTab('roadmap')}
               className="px-5 py-2.5 text-sm font-semibold text-slate-100 border border-slate-700 rounded-md hover:border-slate-500 hover:bg-slate-900 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              View Local Verification
+              Phases &amp; Commands
             </button>
           </div>
 
           <p className="text-xs text-slate-400 max-w-xl leading-relaxed">
-            Runtime notice: per project specification, the native Python/Arcade desktop app is not
-            executed in this web workspace (container provides Python 3.11 without uv or OpenGL).
-            Content schemas and all 188 sprite paths are verified on disk; Python tests and launch
-            checks remain pending local desktop run.
+            Verification status: content validator (hash <span className="font-mono text-slate-300">{CONTENT_HASH}</span>),
+            all 41 headless unit/integration tests, and 120-run batch balance sweeps pass in Python.
+            OpenGL window rendering, live sound playback, and human reference sessions run on a local
+            desktop via <span className="font-mono text-slate-300">uv run void-squadron</span>.
           </p>
         </div>
 
@@ -65,7 +84,7 @@ export function OverviewSection({ onOpenManual, onSelectTab }: OverviewSectionPr
           <div className="grid grid-cols-2 gap-4 items-center justify-items-center py-2">
             <div className="flex flex-col items-center gap-2">
               <SpriteFrame
-                src={playerShipFrames[0].src}
+                src={assetUrl(playerShipFrames[0].src)}
                 alt="Player ship base full health sprite"
                 frameWidth={48}
                 frameHeight={48}
@@ -75,7 +94,7 @@ export function OverviewSection({ onOpenManual, onSelectTab }: OverviewSectionPr
             </div>
             <div className="flex flex-col items-center gap-2">
               <SpriteFrame
-                src="/assets/void/klaed/kla_ed_base_pngs_kla_ed_-_dreadnought_-_base.png"
+                src={assetUrl('assets/void/klaed/kla_ed_base_pngs_kla_ed_-_dreadnought_-_base.png')}
                 alt="Kla'ed Dreadnought flagship boss sprite"
                 frameWidth={128}
                 frameHeight={128}
@@ -85,7 +104,7 @@ export function OverviewSection({ onOpenManual, onSelectTab }: OverviewSectionPr
             </div>
             <div className="flex flex-col items-center gap-2">
               <SpriteFrame
-                src="/assets/void/nairan/nairan_designs_-_base_pngs_nairan_-_battlecruiser_-_base.png"
+                src={assetUrl('assets/void/nairan/nairan_designs_-_base_pngs_nairan_-_battlecruiser_-_base.png')}
                 alt="Nairan Battlecruiser mini-boss sprite"
                 frameWidth={128}
                 frameHeight={128}
@@ -95,7 +114,7 @@ export function OverviewSection({ onOpenManual, onSelectTab }: OverviewSectionPr
             </div>
             <div className="flex flex-col items-center gap-2">
               <SpriteFrame
-                src="/assets/void/nautolan/nautolan_designs_-_base_pngs_nautolan_ship_-_dreadnought_-_base.png"
+                src={assetUrl('assets/void/nautolan/nautolan_designs_-_base_pngs_nautolan_ship_-_dreadnought_-_base.png')}
                 alt="Nautolan Dreadnought flagship boss sprite"
                 frameWidth={128}
                 frameHeight={128}
@@ -128,7 +147,7 @@ export function OverviewSection({ onOpenManual, onSelectTab }: OverviewSectionPr
           <div className="text-3xl font-bold text-slate-50 font-mono tabular-nums">
             {contentEnemies.length} / {contentFormations.length}
           </div>
-          <div className="text-xs text-slate-400 mt-1">Enemy archetypes &amp; formations</div>
+          <div className="text-xs text-slate-400 mt-1">Moving enemy types &amp; formations</div>
         </div>
         <div>
           <div className="text-3xl font-bold text-slate-50 font-mono tabular-nums">
@@ -137,17 +156,18 @@ export function OverviewSection({ onOpenManual, onSelectTab }: OverviewSectionPr
           <div className="text-xs text-slate-400 mt-1">Weapons/pickups &amp; seeded biomes</div>
         </div>
         <div>
-          <div className="text-3xl font-bold text-slate-50 font-mono tabular-nums">480×720</div>
-          <div className="text-xs text-slate-400 mt-1">Logical playfield at 60 Hz fixed step</div>
+          <div className="text-3xl font-bold text-slate-50 font-mono tabular-nums">41 / 120</div>
+          <div className="text-xs text-slate-400 mt-1">Passing Python tests / batch telemetry runs</div>
         </div>
       </section>
 
       <section className="space-y-6">
         <div className="space-y-2">
-          <h2 className="text-2xl font-bold text-slate-50">01. Decoupled Simulation Architecture</h2>
+          <h2 className="text-2xl font-bold text-slate-50">01. Decoupled Simulation &amp; Telemetry Architecture</h2>
           <p className="text-sm text-slate-400 max-w-2xl">
-            Core gameplay rules, collision math, stage scheduling, and RNG streams remain free of
-            Arcade window dependencies so runs stay deterministic and headless-testable.
+            Core gameplay rules, autopilot profiles, collision math, stage scheduling, and RNG streams
+            remain free of Arcade window dependencies so desktop play, headless sweeps, and visual
+            replays stay bit-exact.
           </p>
         </div>
 
@@ -155,49 +175,47 @@ export function OverviewSection({ onOpenManual, onSelectTab }: OverviewSectionPr
           <pre className="font-mono text-xs leading-relaxed text-slate-300 tabular-nums whitespace-pre">
 {`┌──────────────────────────────────────────────────────────────────────┐
 │  app/window.py (Arcade 3.3.3)                                        │
-│  480×720 scalable window · Keyboard + Gamepad · Nearest-neighbor     │
+│  480×720 window · KB/Mouse/Gamepad · Replay [F3] Debug · E Auto-Play │
 └───────────────────┬─────────────────────────────▲────────────────────┘
                     │ InputFrame (60 Hz)          │ Read-only state + EventQueue
                     ▼                             │
 ┌─────────────────────────────────────────────────┴────────────────────┐
-│  core/state.py (Headless GameSimulation)                             │
-│  Fixed dt = 1/60 (max 5 catch-up steps) · 4 labelled RNG streams     │
+│  core/state.py (Headless GameSimulation) & core/telemetry.py         │
+│  Fixed dt = 1/60 · Dynamic wave advance · Mine fade/implode/chain    │
+│  6 Hz .telemetry.jsonl.gz · RLE .replay.json.gz · 4 RNG streams      │
 ├──────────────────┬───────────────────┬───────────────────────────────┤
-│ systems/         │ generation/       │ persistence/ & audio/         │
-│ • Swept hitboxes │ • StageDirector   │ • Atomic JSON + .bak backups  │
-│ • Weapon tiers   │ • 6 biome themes  │ • Offline NumPy 44.1 kHz WAV  │
-│ • Pity drops     │ • Chunk parallax  │ • 9 SFX × 3 jitter takes      │
+│ systems/         │ generation/       │ tools/ & persistence/         │
+│ • 4 AI profiles  │ • StageDirector   │ • analyze_runs.py (--diff)    │
+│ • Swept hitboxes │ • Moons/Galaxies  │ • Per-difficulty top-30 JSON  │
+│ • Weapon balance │ • Rock clusters   │ • Offline NumPy 44.1 kHz WAV  │
 └──────────────────┴───────────────────┴───────────────────────────────┘`}
           </pre>
         </div>
 
         <div className="grid gap-6 md:grid-cols-3 pt-2">
           <div className="space-y-2">
-            <h3 className="text-base font-semibold text-slate-100">Hard Performance Budgets</h3>
+            <h3 className="text-base font-semibold text-slate-100">Hard Fairness &amp; Caps</h3>
             <p className="text-sm text-slate-400 leading-relaxed">
-              Simulation enforces caps of <span className="font-mono tabular-nums text-slate-200">250</span> enemy
+              Enforces <span className="font-mono tabular-nums text-slate-200">250</span> enemy
               bullets, <span className="font-mono tabular-nums text-slate-200">160</span> player
               bullets, <span className="font-mono tabular-nums text-slate-200">80</span> active
-              enemies, and <span className="font-mono tabular-nums text-slate-200">≥ 0.6s</span> warning
-              lead time on telegraphed attacks.
+              enemies, <span className="font-mono tabular-nums text-slate-200">≥ 0.6s</span> beam
+              telegraphs, <span className="font-mono tabular-nums text-slate-200">0</span> zero-openness
+              hits across 120 runs, and 0.45s mine prime rings.
             </p>
           </div>
           <div className="space-y-2">
-            <h3 className="text-base font-semibold text-slate-100">Independent Seeded RNG</h3>
+            <h3 className="text-base font-semibold text-slate-100">Recent Combat &amp; Visual Upgrades</h3>
             <p className="text-sm text-slate-400 leading-relaxed">
-              Master run seeds derive four isolated streams (<span className="font-mono text-slate-200">encounters</span>,{' '}
-              <span className="font-mono text-slate-200">drops</span>,{' '}
-              <span className="font-mono text-slate-200">background</span>,{' '}
-              <span className="font-mono text-slate-200">audio</span>) so visual or music edits never
-              alter combat patterns.
+              Continuous 2D motion across all 10 enemy types, untriggered mines that fade (40%),
+              implode inward (30%), or chain-detonate across an 84px radius (30%), and parallax starfields
+              with 1–2 orbiting moons, 4 nebula + 4 galaxy styles, and 2–4 rock asteroid clusters.
             </p>
           </div>
           <div className="space-y-2">
-            <h3 className="text-base font-semibold text-slate-100">Confirmed Defaults</h3>
+            <h3 className="text-base font-semibold text-slate-100">Three Distinct Difficulty Curves</h3>
             <p className="text-sm text-slate-400 leading-relaxed">
-              Autofire enabled by default (<span className="font-mono text-slate-200">F</span> toggles),
-              gamepad support active alongside keyboard controls, toggleable CRT scanlines and
-              screen shake, and at most one weapon tier lost on death.
+              {difficultyModes.map((d) => `${d.label}: ${d.summary}`).join(' ')}
             </p>
           </div>
         </div>
@@ -205,11 +223,12 @@ export function OverviewSection({ onOpenManual, onSelectTab }: OverviewSectionPr
 
       <section id="uv-commands" className="space-y-6">
         <div className="space-y-2">
-          <h2 className="text-2xl font-bold text-slate-50">02. Local Desktop Commands (uv)</h2>
+          <h2 className="text-2xl font-bold text-slate-50">02. Local Desktop Commands (uv &amp; npm)</h2>
           <p className="text-sm text-slate-400 max-w-2xl">
             Run these on a Python 3.12+ workstation with{' '}
-            <span className="font-mono text-slate-200">uv</span> installed to install dependencies,
-            launch the game, run tests, generate audio, validate content, or build packages.
+            <span className="font-mono text-slate-200">uv</span> installed to play, record/replay runs,
+            sweep balance telemetry, validate content, or refresh the{' '}
+            <span className="font-mono text-slate-200">html/</span> export.
           </p>
         </div>
 

@@ -49,67 +49,78 @@ export function SystemsSection() {
       </div>
 
       {tab === 'weapons' && (
-        <div className="grid gap-4 md:grid-cols-2">
-          {contentWeapons.map((item) => (
-            <div
-              key={item.id}
-              className="bg-[#111827] border border-slate-800 rounded-lg p-5 flex items-start gap-4"
-            >
-              <div className="w-12 h-12 flex items-center justify-center bg-slate-950 border border-slate-800 rounded shrink-0">
-                <SpriteFrame
-                  src={runtimeToWebPath(item.sprite)}
-                  alt={`${item.label} pickup icon`}
-                  frameWidth={32}
-                  frameHeight={32}
-                  frameCount={15}
-                  scale={1.25}
-                />
-              </div>
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <div className="flex items-baseline justify-between gap-2">
-                  <h3 className="text-base font-semibold text-slate-100 truncate">
-                    [{item.symbol}] {item.label}
-                  </h3>
-                  <span className="text-xs font-mono text-slate-400 tabular-nums shrink-0">
-                    Tier {item.maxTier} · W{item.rarityWeight}
-                  </span>
+        <div className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-2">
+            {contentWeapons.map((item) => (
+              <div
+                key={item.id}
+                className="bg-[#111827] border border-slate-800 rounded-lg p-5 flex items-start gap-4"
+              >
+                <div className="w-12 h-12 flex items-center justify-center bg-slate-950 border border-slate-800 rounded shrink-0">
+                  <SpriteFrame
+                    src={runtimeToWebPath(item.sprite)}
+                    alt={`${item.label} pickup icon`}
+                    frameWidth={32}
+                    frameHeight={32}
+                    frameCount={15}
+                    scale={1.25}
+                  />
                 </div>
-                <p className="text-sm text-slate-400 leading-relaxed">{item.description}</p>
-                <div className="text-xs text-slate-500">
-                  <span>{item.kind}</span>
-                  <span className="mx-1.5" aria-hidden="true">·</span>
-                  <span>Stacking: {item.stacking}</span>
-                  {item.durationSeconds > 0 && (
-                    <>
-                      <span className="mx-1.5" aria-hidden="true">·</span>
-                      <span className="font-mono tabular-nums">{item.durationSeconds}s duration</span>
-                    </>
-                  )}
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h3 className="text-base font-semibold text-slate-100 truncate">
+                      [{item.symbol}] {item.label}
+                    </h3>
+                    <span className="text-xs font-mono text-slate-400 tabular-nums shrink-0">
+                      Tier {item.maxTier} · W{item.rarityWeight}
+                    </span>
+                  </div>
+                  <p className="text-sm text-slate-400 leading-relaxed">{item.description}</p>
+                  <div className="text-xs text-slate-500">
+                    <span>{item.kind}</span>
+                    <span className="mx-1.5" aria-hidden="true">·</span>
+                    <span>Stacking: {item.stacking}</span>
+                    {item.durationSeconds > 0 && (
+                      <>
+                        <span className="mx-1.5" aria-hidden="true">·</span>
+                        <span className="font-mono tabular-nums">{item.durationSeconds}s duration</span>
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
+          <div className="bg-[#111827] border border-slate-800 rounded-lg px-5 py-3.5 text-xs text-slate-400">
+            <span className="font-semibold text-slate-200">Proximity Mine Lifecycle:</span>{' '}
+            Untriggered mines resolve at end-of-timer into fade-out (40%), inward implosion particles (30%), or an 84px chain detonation (30%) that damages nearby hulls and triggers adjacent mines.
+          </div>
         </div>
       )}
 
       {tab === 'enemies' && (
         <div className="space-y-6">
-          <div className="flex items-center gap-2 text-xs text-slate-400">
-            <span>Inspect faction hull:</span>
-            {(['klaed', 'nairan', 'nautolan'] as const).map((f) => (
-              <button
-                key={f}
-                type="button"
-                onClick={() => setFaction(f)}
-                className={`px-3 py-1 rounded font-semibold capitalize transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  faction === f
-                    ? 'bg-cyan-700 text-slate-50'
-                    : 'bg-[#111827] border border-slate-800 text-slate-400 hover:text-slate-100'
-                }`}
-              >
-                {f === 'klaed' ? "Kla'ed" : f}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
+            <div className="flex items-center gap-2">
+              <span>Inspect faction hull:</span>
+              {(['klaed', 'nairan', 'nautolan'] as const).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setFaction(f)}
+                  className={`px-3 py-1 rounded font-semibold capitalize transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    faction === f
+                      ? 'bg-cyan-700 text-slate-50'
+                      : 'bg-[#111827] border border-slate-800 text-slate-400 hover:text-slate-100'
+                  }`}
+                >
+                  {f === 'klaed' ? "Kla'ed" : f}
+                </button>
+              ))}
+            </div>
+            <span className="text-slate-400">
+              All 10 archetypes execute continuous 2D drift, flank, dive, or strafe steering on screen.
+            </span>
           </div>
 
           <div className="overflow-x-auto bg-[#111827] border border-slate-800 rounded-lg">
@@ -197,45 +208,51 @@ export function SystemsSection() {
       )}
 
       {tab === 'biomes' && (
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {contentBiomes.map((b) => (
-            <div key={b.id} className="bg-[#111827] border border-slate-800 rounded-lg overflow-hidden">
-              <div
-                className="h-24 p-4 flex items-end justify-between border-b border-slate-800"
-                style={{
-                  background: `linear-gradient(135deg, ${b.palette.void} 0%, ${b.palette.nebula} 100%)`,
-                }}
-              >
-                <h3 className="text-lg font-bold text-slate-50">{b.name}</h3>
-                <span className="font-mono text-xs text-slate-200 tabular-nums">{b.bpm} BPM</span>
+        <div className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {contentBiomes.map((b) => (
+              <div key={b.id} className="bg-[#111827] border border-slate-800 rounded-lg overflow-hidden">
+                <div
+                  className="h-24 p-4 flex items-end justify-between border-b border-slate-800"
+                  style={{
+                    background: `linear-gradient(135deg, ${b.palette.void} 0%, ${b.palette.nebula} 100%)`,
+                  }}
+                >
+                  <h3 className="text-lg font-bold text-slate-50">{b.name}</h3>
+                  <span className="font-mono text-xs text-slate-200 tabular-nums">{b.bpm} BPM</span>
+                </div>
+                <div className="p-5 space-y-3 text-xs">
+                  <div className="flex items-center justify-between text-slate-300">
+                    <span>Musical scale</span>
+                    <span className="font-mono capitalize">{b.scale}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-slate-300">
+                    <span>Parallax layers</span>
+                    <span className="font-mono tabular-nums">{b.parallaxLayers}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-slate-300">
+                    <span>Asteroid density</span>
+                    <span className="font-mono tabular-nums">{Math.round(b.asteroidDensity * 100)}%</span>
+                  </div>
+                  <div className="flex items-center gap-2 pt-2 border-t border-slate-800">
+                    {Object.entries(b.palette).map(([k, hex]) => (
+                      <div key={k} className="flex items-center gap-1.5">
+                        <span
+                          className="w-3.5 h-3.5 rounded-sm border border-slate-700"
+                          style={{ backgroundColor: hex }}
+                        />
+                        <span className="font-mono text-[11px] text-slate-400">{k}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </div>
-              <div className="p-5 space-y-3 text-xs">
-                <div className="flex items-center justify-between text-slate-300">
-                  <span>Musical scale</span>
-                  <span className="font-mono capitalize">{b.scale}</span>
-                </div>
-                <div className="flex items-center justify-between text-slate-300">
-                  <span>Parallax layers</span>
-                  <span className="font-mono tabular-nums">{b.parallaxLayers}</span>
-                </div>
-                <div className="flex items-center justify-between text-slate-300">
-                  <span>Asteroid density</span>
-                  <span className="font-mono tabular-nums">{Math.round(b.asteroidDensity * 100)}%</span>
-                </div>
-                <div className="flex items-center gap-2 pt-2 border-t border-slate-800">
-                  {Object.entries(b.palette).map(([k, hex]) => (
-                    <div key={k} className="flex items-center gap-1.5">
-                      <span
-                        className="w-3.5 h-3.5 rounded-sm border border-slate-700"
-                        style={{ backgroundColor: hex }}
-                      />
-                      <span className="font-mono text-[11px] text-slate-400">{k}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          ))}
+            ))}
+          </div>
+          <div className="bg-[#111827] border border-slate-800 rounded-lg px-5 py-3.5 text-xs text-slate-400">
+            <span className="font-semibold text-slate-200">Procedural Starfield Backdrop:</span>{' '}
+            Every biome generates dwarf-to-giant planets with 0–2 orbiting moons, four distinct nebula &amp; galaxy morphologies, and 2–4 rock asteroid clusters.
+          </div>
         </div>
       )}
     </div>

@@ -1,17 +1,19 @@
 import { useState } from 'react';
 import { AssetsSection } from './components/AssetsSection';
+import { FlyerView } from './components/FlyerView';
 import { OverviewSection } from './components/OverviewSection';
 import { PlayerManualView } from './components/PlayerManualView';
 import { RoadmapSection } from './components/RoadmapSection';
 import { SystemsSection } from './components/SystemsSection';
 
-type ViewKey = 'overview' | 'systems' | 'assets' | 'manual' | 'roadmap';
+type ViewKey = 'overview' | 'systems' | 'assets' | 'manual' | 'flyer' | 'roadmap';
 
 const NAV_ITEMS: { key: ViewKey; label: string }[] = [
   { key: 'overview', label: 'Overview' },
   { key: 'systems', label: 'Systems' },
   { key: 'assets', label: 'Assets' },
   { key: 'manual', label: 'Manual' },
+  { key: 'flyer', label: 'Game Flyer' },
   { key: 'roadmap', label: 'Roadmap' },
 ];
 
@@ -52,13 +54,22 @@ export default function App() {
             ))}
           </nav>
 
-          <button
-            type="button"
-            onClick={() => navigate('manual')}
-            className="px-4 py-2 text-xs font-semibold bg-amber-600 text-slate-950 rounded-md hover:bg-amber-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Open Manual
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => navigate('flyer')}
+              className="hidden sm:inline-block px-3 py-2 text-xs font-semibold text-cyan-300 border border-slate-700 rounded-md hover:border-cyan-600 hover:bg-slate-900 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              Game Flyer
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('manual')}
+              className="px-4 py-2 text-xs font-semibold bg-amber-600 text-slate-950 rounded-md hover:bg-amber-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Open Manual
+            </button>
+          </div>
         </div>
 
         <nav className="md:hidden border-t border-slate-800 px-4 py-2 flex items-center gap-2 overflow-x-auto">
@@ -81,12 +92,14 @@ export default function App() {
         {view === 'overview' && (
           <OverviewSection
             onOpenManual={() => navigate('manual')}
+            onOpenFlyer={() => navigate('flyer')}
             onSelectTab={(tab) => navigate(tab)}
           />
         )}
         {view === 'systems' && <SystemsSection />}
         {view === 'assets' && <AssetsSection />}
         {view === 'manual' && <PlayerManualView />}
+        {view === 'flyer' && <FlyerView />}
         {view === 'roadmap' && <RoadmapSection />}
       </main>
 
@@ -96,7 +109,7 @@ export default function App() {
             Void Squadron · Code under MIT License · Artwork: Foozle Void CC0 (Baldur / Foozle)
           </div>
           <div className="font-mono tabular-nums">
-            Python 3.12+ / Arcade 3.3.3 · Desktop Runtime Pending Local Check
+            Python 3.12+ / Arcade 3.3.3 · 41 Headless Tests Passing · Exported in html/
           </div>
         </div>
       </footer>

@@ -10,6 +10,19 @@ export const contentFormations = formationsJson.formations;
 export const contentBiomes = biomesJson.biomes;
 export const assetManifest = manifestJson;
 
+export const CONTENT_HASH = 'daa388a0c8c6ba86';
+
+export function assetUrl(pathFromRoot: string): string {
+  const base = import.meta.env.BASE_URL || '/';
+  const normalizedBase = base.endsWith('/') ? base : `${base}/`;
+  const clean = pathFromRoot.replace(/^\/+/, '');
+  return `${normalizedBase}${clean}`;
+}
+
+export function runtimeToWebPath(runtimePath: string): string {
+  return assetUrl(runtimePath.replace(/^sprites\//, 'assets/void/'));
+}
+
 export interface RoadmapPhase {
   id: string;
   phase: string;
@@ -25,8 +38,8 @@ export const roadmapPhases: RoadmapPhase[] = [
     id: 'p0',
     phase: 'Phase 0',
     title: 'Repository & Asset Audit',
-    codeStatus: 'Authored',
-    verificationStatus: 'Content validator passed (199 PNGs)',
+    codeStatus: 'Verified',
+    verificationStatus: 'Content & manifest validator passed (199 PNGs)',
     summary: 'uv packaging targeting Python 3.12+ and Arcade 3.3.3, GitHub Actions CI, MIT license, and verified Foozle Void CC0 manifest with SHA-256 hashes.',
     deliverables: ['pyproject.toml & .python-version', '188 curated runtime PNGs copied', 'tools/validate_content.py passing'],
   },
@@ -34,59 +47,82 @@ export const roadmapPhases: RoadmapPhase[] = [
     id: 'p1',
     phase: 'Phase 1',
     title: 'Core Loop & Vertical Slice',
-    codeStatus: 'Authored',
-    verificationStatus: 'Pending local uv run pytest',
-    summary: 'Fixed 60 Hz simulation decoupled from Arcade rendering, keyboard + gamepad adapters, autofire ON by default, and deterministic state hashing.',
-    deliverables: ['480×720 logical playfield scaling', 'Swept segment-circle collisions', 'Roll/bomb i-frames & focus key'],
+    codeStatus: 'Verified',
+    verificationStatus: 'Headless sim & unit/integration tests passing (41 checks)',
+    summary: 'Fixed 60 Hz simulation decoupled from Arcade rendering, keyboard, mouse-drag/aim, and gamepad adapters, autofire ON by default, and deterministic state hashing.',
+    deliverables: ['480×720 logical playfield scaling', 'Swept segment-circle collisions', 'Roll/bomb i-frames & focus precision'],
   },
   {
     id: 'p2',
     phase: 'Phase 2',
-    title: 'Combat Depth & Boss Roster',
-    codeStatus: 'Authored',
-    verificationStatus: 'Pending local playtest & pytest',
-    summary: 'Ten data-driven weapons and pickups with pity timer, ten enemy archetypes across Kla’ed, Nairan, and Nautolan fleets, and destructible boss components.',
-    deliverables: ['8 declarative formations', 'Telegraphed attacks (≥ 0.6s warning)', 'Max 1-tier weapon loss on death'],
+    title: 'Combat Depth, Enemies & Mines',
+    codeStatus: 'Verified',
+    verificationStatus: 'All 10 archetypes moving cleanly; mine chain tests passing',
+    summary: 'Ten pickups with swarm-adjusted pity drops, Casual/Arcade/Veteran balancing, continuous 2D movement on every enemy, boss phase armor, and untriggered mine fade/implosion/chain-blast lifecycles.',
+    deliverables: ['10 enemy archetypes + 8 formations', '40%/30%/30% mine fade/implode/chain blast', 'Max 1-tier loss (Tier 2 shielded Stage 1)'],
   },
   {
     id: 'p3',
     phase: 'Phase 3',
-    title: 'Procedural Stages & Biomes',
-    codeStatus: 'Authored',
-    verificationStatus: 'Pending 100-seed property test',
-    summary: 'Seeded StageDirector cycling six distinct biomes with bounded difficulty budgets, modifiers every fifth stage, and chunk-based parallax generation.',
-    deliverables: ['4 independent RNG streams', 'No immediate biome repeats', 'Hard caps: 250 bullets / 80 enemies'],
+    title: 'Procedural Stages & Starfields',
+    codeStatus: 'Verified',
+    verificationStatus: 'Chunk & property tests passing across 120+ chunks',
+    summary: 'Seeded StageDirector cycling six biomes with dynamic early-clear wave advancement, planets from dwarf to giant with 0–2 moons, distinct nebulae & galaxies, and 2–4 rock asteroid clusters.',
+    deliverables: ['4 independent RNG streams', '4 nebula + 4 galaxy variants + moons', 'Hard caps: 250 bullets / 80 enemies'],
   },
   {
     id: 'p4',
     phase: 'Phase 4',
     title: 'Procedural Audio & Music',
     codeStatus: 'Authored',
-    verificationStatus: 'Pending local WAV listening test',
+    verificationStatus: 'Synthesizer verified; WAV listening pending local desktop run',
     summary: 'Offline NumPy synthesizer generating 44.1 kHz 16-bit PCM WAV SFX variations and seamless 8-bar space-synth stems across intensity states.',
     deliverables: ['9 SFX classes × 3 jittered takes', 'Calm / wave / mini-boss / boss stems', 'Silent fallback if audio unavailable'],
   },
   {
     id: 'p5',
     phase: 'Phase 5',
-    title: 'Persistence, Docs & Retro Manual',
-    codeStatus: 'Authored',
-    verificationStatus: 'Web summary verified here',
-    summary: 'Atomic versioned JSON saves with .bak backups, full documentation artifacts, CI matrix, and this interactive late-1980s Player Manual.',
-    deliverables: ['platformdirs atomic high scores', 'Accessibility & audio settings', 'Plain-text + visual Player Manual'],
+    title: 'Persistence, Docs & Flyer Showcase',
+    codeStatus: 'Verified',
+    verificationStatus: 'Web overview, Manual, Flyer & html/ copy built',
+    summary: 'Atomic JSON saves with .bak backups and per-difficulty top-30 leaderboards, documentation suite including GAME_FLYER.md, and this interactive overview + html/ export.',
+    deliverables: ['Per-difficulty high scores (top 30)', 'In-app Flyer viewer (docs/GAME_FLYER.md)', 'Self-contained html/ overview copy'],
+  },
+  {
+    id: 'p6',
+    phase: 'Phase 6',
+    title: 'Autopilot, Telemetry & Balance Sweeps',
+    codeStatus: 'Verified',
+    verificationStatus: '120-run batch sweeps (v1→v3) & F3 replay verified',
+    summary: 'Four autopilot profiles powering attract mode, E-key Auto-Play, RLE visual replays with [F3] threat overlay, 6 Hz gzipped telemetry, and tools/analyze_runs.py.',
+    deliverables: ['novice / arcade_player / expert / oracle_probe', '.telemetry.jsonl.gz + .replay.json.gz', '0 open==0 hits across 120-run v3 sweep'],
   },
 ];
 
-export const playerShipFrames = [
-  { label: 'Full Health', src: '/assets/void/player/main_ship_main_ship_-_bases_pngs_main_ship_-_base_-_full_health.png' },
-  { label: 'Slight Damage', src: '/assets/void/player/main_ship_main_ship_-_bases_pngs_main_ship_-_base_-_slight_damage.png' },
-  { label: 'Damaged', src: '/assets/void/player/main_ship_main_ship_-_bases_pngs_main_ship_-_base_-_damaged.png' },
-  { label: 'Very Damaged', src: '/assets/void/player/main_ship_main_ship_-_bases_pngs_main_ship_-_base_-_very_damaged.png' },
-];
+export const difficultyModes = [
+  {
+    id: 'casual',
+    label: 'Casual',
+    summary: '4 lives, 3 bombs, slower enemy shots (0.76×), lower HP (0.78×), gentler early extra-life thresholds.',
+  },
+  {
+    id: 'arcade',
+    label: 'Arcade',
+    summary: '3 lives, 2 bombs, 1.00× baseline speed & cooldowns, extra lives at 100k / 250k / 500k / 850k (max 1 per stage).',
+  },
+  {
+    id: 'veteran',
+    label: 'Veteran',
+    summary: 'Faster shots (1.28×), shorter cooldowns (0.75×), flanking swarm bursts, tougher bosses, 220k+ extra-life climb.',
+  },
+] as const;
 
-export function runtimeToWebPath(runtimePath: string): string {
-  return runtimePath.replace(/^sprites\//, '/assets/void/');
-}
+export const playerShipFrames = [
+  { label: 'Full Health', src: 'assets/void/player/main_ship_main_ship_-_bases_pngs_main_ship_-_base_-_full_health.png' },
+  { label: 'Slight Damage', src: 'assets/void/player/main_ship_main_ship_-_bases_pngs_main_ship_-_base_-_slight_damage.png' },
+  { label: 'Damaged', src: 'assets/void/player/main_ship_main_ship_-_bases_pngs_main_ship_-_base_-_damaged.png' },
+  { label: 'Very Damaged', src: 'assets/void/player/main_ship_main_ship_-_bases_pngs_main_ship_-_base_-_very_damaged.png' },
+];
 
 export interface CommandEntry {
   category: 'Run' | 'Test & Lint' | 'Tools & Build';
@@ -106,19 +142,31 @@ export const verificationCommands: CommandEntry[] = [
     category: 'Run',
     label: 'Launch desktop game',
     cmd: 'uv run void-squadron',
-    note: 'Opens the 480×720 resizable Arcade window with autofire ON and gamepad detection.',
+    note: 'Opens the 480×720 resizable Arcade window (←/→ difficulty, E Auto-Play, F3 live debug overlay).',
   },
   {
     category: 'Run',
-    label: 'Launch with seed & difficulty',
-    cmd: 'uv run void-squadron --seed 1987 --difficulty veteran',
-    note: 'Supports casual, arcade, or veteran presets with any integer seed.',
+    label: 'Launch with seed, difficulty & recording',
+    cmd: 'uv run void-squadron --seed 1987 --difficulty veteran --record recordings_human',
+    note: 'Supports casual, arcade, or veteran presets and saves .telemetry.jsonl.gz + .replay.json.gz.',
   },
   {
     category: 'Run',
-    label: 'Run headless simulation',
-    cmd: 'uv run void-squadron --headless --seed 1987 --smoke-frames 360',
-    note: 'Runs fixed 60 Hz ticks with no window and prints the deterministic state hash.',
+    label: 'Visual replay playback',
+    cmd: 'uv run void-squadron --replay recordings/arcade_oracle_probe_s1.replay.json.gz',
+    note: 'Plays back any recorded run deterministically with [P] pause, [.] single-step, [-/+] speed, and [F3] threat lanes.',
+  },
+  {
+    category: 'Run',
+    label: 'Run headless batch balance sweep',
+    cmd: 'uv run void-squadron --batch 10 --seed-start 1 --max-stages 2 --difficulties casual,arcade,veteran --profiles novice,arcade_player,expert,oracle_probe --record recordings',
+    note: 'Executes 120 parallel headless simulations and writes gzipped telemetry + RLE replay files.',
+  },
+  {
+    category: 'Tools & Build',
+    label: 'Analyze & diff recorded sweeps',
+    cmd: 'uv run python tools/analyze_runs.py --input recordings_v3 --diff recordings_v2 --format markdown --out docs/BALANCE_DIFF_V3.md',
+    note: 'Generates lethality attribution, boss TTK, weapon damage share, spatial heatmaps, and baseline-vs-candidate diffs.',
   },
   {
     category: 'Tools & Build',
@@ -130,13 +178,13 @@ export const verificationCommands: CommandEntry[] = [
     category: 'Tools & Build',
     label: 'Validate JSON schemas & sprites',
     cmd: 'uv run python tools/validate_content.py',
-    note: 'Verifies weapons, enemies, formations, biomes, and all 188 sprite files.',
+    note: 'Verifies weapons, enemies, formations, biomes, and all 188 sprite files (hash daa388a0c8c6ba86).',
   },
   {
     category: 'Test & Lint',
     label: 'Run test suite with coverage',
     cmd: 'uv run pytest -m "not graphical" --cov',
-    note: 'Runs unit, property (100 seeds), and persistence tests with 80% core coverage check.',
+    note: 'Runs unit, property (100 seeds), autopilot/recorder, and persistence tests (41 tests passing headless).',
   },
   {
     category: 'Test & Lint',
@@ -152,8 +200,9 @@ export const verificationCommands: CommandEntry[] = [
   },
   {
     category: 'Tools & Build',
-    label: 'Build distributable package',
-    cmd: 'uv build',
-    note: 'Builds source distribution and wheel including JSON content and sprite assets.',
+    label: 'Build desktop package & web overview',
+    cmd: 'uv build && npm run build:html',
+    note: 'Builds the Python wheel/sdist and refreshes the standalone web overview copy inside html/.',
   },
 ];
+

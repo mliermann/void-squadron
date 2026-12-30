@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { assetManifest } from '../data/projectData';
+import { assetManifest, assetUrl } from '../data/projectData';
 import { SpriteFrame } from './SpriteFrame';
 
 const PACK_FILTERS = [
@@ -114,7 +114,7 @@ export function AssetsSection() {
                       {a.webPath && (
                         <div className="w-16 h-11 flex items-center justify-center bg-slate-950 border border-slate-800 rounded overflow-hidden">
                           <SpriteFrame
-                            src={a.webPath}
+                            src={assetUrl(a.webPath)}
                             alt={a.sourceFile}
                             frameWidth={a.frameWidth}
                             frameHeight={a.frameHeight}

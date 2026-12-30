@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { SpriteFrame } from './SpriteFrame';
 import {
+  assetUrl,
   contentBiomes,
   contentEnemies,
   contentWeapons,
@@ -18,9 +19,9 @@ interface ScoreEntry {
 const STORAGE_KEY = 'void_squadron_manual_scores_v1';
 
 const DEFAULT_SCORES: ScoreEntry[] = [
-  { initials: 'VSP', score: 48200, stage: 3, seed: 1987 },
-  { initials: 'KLA', score: 31500, stage: 2, seed: 2042 },
-  { initials: 'NRN', score: 19400, stage: 1, seed: 1989 },
+  { initials: 'VSP', score: 138476, stage: 2, seed: 1 },
+  { initials: 'KLA', score: 98856, stage: 2, seed: 1987 },
+  { initials: 'NRN', score: 48200, stage: 1, seed: 1989 },
 ];
 
 export function PlayerManualView() {
@@ -37,7 +38,7 @@ export function PlayerManualView() {
     return DEFAULT_SCORES;
   });
   const [initials, setInitials] = useState('ACE');
-  const [scoreVal, setScoreVal] = useState('25000');
+  const [scoreVal, setScoreVal] = useState('125000');
   const [stageVal, setStageVal] = useState('2');
   const [seedVal, setSeedVal] = useState('1987');
 
@@ -114,15 +115,17 @@ export function PlayerManualView() {
           <h2 className="text-xl font-bold text-slate-50">VOID SQUADRON — Plain-Text Pilot Manual</h2>
           <p>
             Year 2187. Three hostile fleets — Kla’ed, Nairan, and Nautolan — hold the outer transit
-            corridors. Pilot the Void Squadron interceptor upward across six rotating biomes, crack
-            multi-phase Dreadnought flagships, and log your seed for repeatable score chasing.
+            corridors. Pilot the Void Squadron interceptor upward across six rotating biomes, dodge
+            weaving squadrons and cascading mine blasts, crack multi-phase Dreadnought flagships, and
+            log your seed for repeatable score chasing across Casual, Arcade, or Veteran difficulty.
           </p>
           <section className="space-y-1">
             <h3 className="font-bold text-amber-400">Controls</h3>
-            <p>Move: Arrow Keys / WASD (or Gamepad Left Stick / D-Pad)</p>
-            <p>Fire: Space / J (Autofire ON by default; F toggles)</p>
-            <p>Evasive Roll / Bomb: Shift / K (Gamepad Shoulder)</p>
-            <p>Focus Slow Movement: Ctrl · Pause: P / Escape · Mute: M</p>
+            <p>Move: Arrow Keys / WASD / Mouse (Tab toggle or LMB drag) / Gamepad Stick</p>
+            <p>Fire: Space / J / LMB (Autofire ON by default; F toggles)</p>
+            <p>Evasive Roll / Bomb: Shift / K / Right-Click / Gamepad Shoulder</p>
+            <p>Focus Slow Movement: Ctrl · Difficulty: ←/→ or 1-3 · Auto-Play: E · Debug Overlay: F3</p>
+            <p>Pause: P / Escape · Mute: M</p>
           </section>
           <section className="space-y-1">
             <h3 className="font-bold text-cyan-400">Pickups (10 Data-Driven Items)</h3>
@@ -131,11 +134,13 @@ export function PlayerManualView() {
             ))}
           </section>
           <section className="space-y-1">
-            <h3 className="font-bold text-fuchsia-400">Accessibility</h3>
+            <h3 className="font-bold text-fuchsia-400">Scoring, Recovery &amp; Mine Hazards</h3>
             <p>
-              Toggle CRT scanlines, reduced screen shake, reduced flashes, high-contrast bullets,
-              difficulty (Casual / Arcade / Veteran), autofire, and independent master/music/SFX
-              volumes. Every pickup and attack uses distinct silhouettes, not color alone.
+              Extra lives unlock at difficulty-scaled thresholds (Arcade: 100k / 250k / 500k / 850k,
+              max 1 per stage). Tier 2 weapons are preserved on Stage 1 hits. Clearing a stage awards
+              +5,000 no-hit bonus plus +1,000 per reserve bomb; maxed pickups award +500×multiplier.
+              Untriggered mines expire by fading harmlessly (40%), imploding (30%), or priming a
+              telegraphed 84px blast (30%) that damages nearby ships and chains other mines.
             </p>
           </section>
         </article>
@@ -167,8 +172,9 @@ export function PlayerManualView() {
             </h2>
             <p className="text-sm sm:text-base text-fuchsia-300 max-w-2xl mx-auto leading-relaxed">
               Year 2187. Six frontier corridors lie under blockade by the Kla’ed Armada, Nairan
-              Syndicate, and Nautolan Collective. Scramble your lone interceptor, master the four
-              weapon rails, and pierce the Dreadnought heart of the Endless Void.
+              Syndicate, and Nautolan Collective. Scramble your lone interceptor through planetary
+              moons, distant galaxies, and tumbling asteroid clusters to pierce the Dreadnought heart
+              of the Endless Void.
             </p>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 max-w-xl mx-auto pt-6">
@@ -177,7 +183,7 @@ export function PlayerManualView() {
                   key={f.label}
                   className="bg-slate-950/90 border border-cyan-500/30 rounded-lg p-3 flex flex-col items-center gap-2"
                 >
-                  <SpriteFrame src={f.src} alt={`Player ship ${f.label}`} frameWidth={48} frameHeight={48} scale={1.35} />
+                  <SpriteFrame src={assetUrl(f.src)} alt={`Player ship ${f.label}`} frameWidth={48} frameHeight={48} scale={1.35} />
                   <span className="text-[11px] font-mono text-slate-300">{f.label}</span>
                 </div>
               ))}
@@ -190,40 +196,40 @@ export function PlayerManualView() {
               <div className="bg-slate-950/90 border border-slate-700/80 rounded-lg p-5 space-y-2.5 text-sm font-mono">
                 <div className="flex justify-between border-b border-slate-800 pb-2">
                   <span className="text-cyan-300">Move Ship</span>
-                  <span className="text-slate-100">Arrows / WASD / Stick</span>
+                  <span className="text-slate-100">Arrows / WASD / Mouse (Tab) / Pad</span>
                 </div>
                 <div className="flex justify-between border-b border-slate-800 pb-2">
                   <span className="text-cyan-300">Primary Fire</span>
-                  <span className="text-slate-100">Space / J (Auto ON)</span>
+                  <span className="text-slate-100">Space / J / LMB (Auto ON)</span>
                 </div>
                 <div className="flex justify-between border-b border-slate-800 pb-2">
                   <span className="text-cyan-300">Roll / Nova Bomb</span>
-                  <span className="text-slate-100">Shift / K / Shoulder</span>
+                  <span className="text-slate-100">Shift / K / RMB / Shoulder</span>
                 </div>
                 <div className="flex justify-between border-b border-slate-800 pb-2">
-                  <span className="text-cyan-300">Focus Slow Move</span>
-                  <span className="text-slate-100">Ctrl</span>
+                  <span className="text-cyan-300">Focus / Auto-Play / Debug</span>
+                  <span className="text-slate-100">Ctrl / E / F3</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-cyan-300">Pause / Mute / Auto</span>
-                  <span className="text-slate-100">P or Esc / M / F</span>
+                  <span className="text-cyan-300">Difficulty / Pause / Mute</span>
+                  <span className="text-slate-100">1-3 / P or Esc / M</span>
                 </div>
               </div>
               <div className="bg-slate-950/90 border border-slate-700/80 rounded-lg p-5 space-y-2.5 text-sm text-slate-300 leading-relaxed">
                 <p>
-                  <strong className="text-amber-300">Fair Recovery:</strong> Start with 3 ships and
-                  2 Void Nova Bombs. An unshielded hit grants 2.0 s respawn invulnerability, clears
-                  nearby bullets, and drops at most one weapon tier.
+                  <strong className="text-amber-300">Fair Recovery &amp; Mines:</strong> An unshielded
+                  hit grants 2.0 s invulnerability and loses at most one weapon tier (Tier 2 is spared
+                  on Stage 1). Watch for flashing red 84 px blast rings when mines prime or chain-detonate!
                 </p>
                 <p>
-                  <strong className="text-fuchsia-300">Stage Arc:</strong> Every sector flows
-                  INTRO → Act I → Act II → Battlecruiser Mini-Boss → Recovery → Act III →
-                  Multi-Phase Dreadnought Boss → Biome Shift.
+                  <strong className="text-fuchsia-300">Dynamic Stage Flow:</strong> Empty sky clears
+                  automatically advance the next wave. Face weaving scouts, strafing bombers, snipers,
+                  battlecruisers, and multi-phase Dreadnoughts across six parallax biomes.
                 </p>
                 <p>
-                  <strong className="text-cyan-300">Score Chasing:</strong> Rapid kills build up to
-                  an 8.0× multiplier. Earn a 5,000-point no-hit bonus and an extra ship every 50,000
-                  points.
+                  <strong className="text-cyan-300">Score &amp; Extra Lives:</strong> Rapid kills build
+                  to an 8.0× multiplier. Earn a 5,000-point no-hit bonus plus 1,000 per reserve bomb on
+                  stage clear, overflow bonuses (+500×), and difficulty-scaled extra lives (1/stage cap).
                 </p>
               </div>
             </div>
