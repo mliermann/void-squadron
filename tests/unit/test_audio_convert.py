@@ -34,6 +34,19 @@ def test_audio_convert_success(mock_run: object, tmp_path: Path) -> None:
     assert mock_run.call_count == 2
 
 
+@patch("audio_convert.subprocess.run")
+def test_audio_convert_non_default_bitrate_naming(mock_run: object, tmp_path: Path) -> None:
+    wav1 = tmp_path / "ambient.wav"
+    wav1.write_bytes(b"RIFF....WAVEfmt ....data....")
+
+    # Non-default quality should include bitrate/quality in ogg filename
+    res = audio_convert.convert_directories([tmp_path], quality="128k")
+    assert res == 0
+    assert mock_run.call_count == 1
+    called_args = mock_run.call_args[0][0]
+    assert "ambient_128k.ogg" in called_args
+
+
 @patch("audio_convert.subprocess.run", side_effect=Exception("ffmpeg error"))
 def test_audio_convert_failure(mock_run: object, tmp_path: Path) -> None:
     wav1 = tmp_path / "fail.wav"

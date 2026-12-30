@@ -26,8 +26,11 @@ def convert_wav_to_ogg(wav_path: Path, ogg_path: Path, quality: str = "6") -> bo
         return False
 
 
+DEFAULT_QUALITY = "6"
+
+
 def convert_directories(
-    directories: list[str | Path], quality: str = "6", recursive: bool = True
+    directories: list[str | Path], quality: str = DEFAULT_QUALITY, recursive: bool = True
 ) -> int:
     """Convert all WAV files in one or more directories to OGG."""
     success_count = 0
@@ -50,7 +53,10 @@ def convert_directories(
 
         print(f"Converting {len(wav_files)} WAV files in {d_path} (quality: {quality})...")
         for wav_file in wav_files:
-            ogg_file = wav_file.with_suffix(".ogg")
+            if quality != DEFAULT_QUALITY:
+                ogg_file = wav_file.with_name(f"{wav_file.stem}_{quality}.ogg")
+            else:
+                ogg_file = wav_file.with_suffix(".ogg")
             print(f"  {wav_file.name} -> {ogg_file.name}")
             if convert_wav_to_ogg(wav_file, ogg_file, quality=quality):
                 success_count += 1
