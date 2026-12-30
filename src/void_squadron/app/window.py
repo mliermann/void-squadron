@@ -28,7 +28,15 @@ from void_squadron.core.state import (
     GameSimulation,
 )
 from void_squadron.entities import InputFrame, ProjectileEntity
-from void_squadron.generation.background import BackgroundProp, NebulaPatch
+from void_squadron.generation.background import (
+    ASTEROID_SPEED_MULT,
+    CHUNK_HEIGHT,
+    NEBULA_SPEED_MULT,
+    PLANET_SPEED_MULT,
+    BackgroundProp,
+    NebulaPatch,
+    star_speed_mult,
+)
 from void_squadron.persistence.store import (
     HighScoreEntry,
     load_high_scores,
@@ -1078,41 +1086,69 @@ class VoidSquadronWindow(arcade.Window):
         arcade.draw_lrbt_rectangle_filled(ox, ox + pw, oy, oy + ph, bg_color)
 
         scroll = sim.background.scroll_y
-        wrap_h = LOGICAL_HEIGHT + 48.0
-        chunks = sim.background.visible_chunks()
+        # Clip background elements cleanly inside the playfield rectangle during resize/letterboxing
+        prev_scissor = self.ctx.scissor
+        self.ctx.scissor = (int(ox), int(oy), max(1, int(pw)), max(1, int(ph)))
+        try:
+            # Pass 1: occasional star nebulae gliding continuously from above the top edge
+            neb_scroll = scroll * NEBULA_SPEED_MULT
+            for chunk in sim.background.chunks_for_layer(
+                NEBULA_SPEED_MULT, margin_bottom=240.0, margin_top=240.0
+            ):
+                chunk_origin = chunk.chunk_index * CHUNK_HEIGHT
+                for neb in chunk.nebulae:
+                    ny_log = chunk_origin + neb.y - neb_scroll
+                    half_ext = max(neb.width, neb.height) * 0.65
+                    if -half_ext <= ny_log <= LOGICAL_HEIGHT + half_ext:
+                        nx_s, ny_s, _ = self._to_screen(neb.x, ny_log)
+                        self._draw_nebula(neb, nx_s, ny_s, scale)
 
-        # Pass 1: occasional star nebulae on deepest parallax layer
-        for chunk in chunks:
-            chunk_origin = chunk.chunk_index * 360.0
-            for neb in chunk.nebulae:
-                ny_log = (chunk_origin + neb.y - scroll * 0.14) % (LOGICAL_HEIGHT + 360.0) - 180.0
-                if -180.0 <= ny_log <= LOGICAL_HEIGHT + 180.0:
-                    nx_s, ny_s, _ = self._to_screen(neb.x, ny_log)
-                    self._draw_nebula(neb, nx_s, ny_s, scale)
+            # Pass 2: multi-speed stars gliding continuously with zero modulo wraparound
+            star_layers = max(3, biome.parallax_layers)
+            for layer_idx in range(star_layers):
+                sm = star_speed_mult(layer_idx)
+                layer_scroll = scroll * sm
+                for chunk in sim.background.chunks_for_layer(sm, margin_bottom=16.0, margin_top=16.0):
+                    chunk_origin = chunk.chunk_index * CHUNK_HEIGHT
+                    for star in chunk.stars:
+                        if star.layer != layer_idx:
+                            continue
+                        sy_log = chunk_origin + star.y - layer_scroll
+                        if -12.0 <= sy_log <= LOGICAL_HEIGHT + 12.0:
+                            sx_s, sy_s, _ = self._to_screen(star.x, sy_log)
+                            col = (star_rgb[0], star_rgb[1], star_rgb[2], int(star.alpha * 255))
+                            arcade.draw_circle_filled(sx_s, sy_s, max(1.0, star.size * scale * 0.95), col)
 
-        # Pass 2: stars
-        for chunk in chunks:
-            chunk_origin = chunk.chunk_index * 360.0
-            for star in chunk.stars:
-                speed_mult = 0.25 + star.layer * 0.35
-                sy = (chunk_origin + star.y - scroll * speed_mult) % wrap_h - 24.0
-                sx_s, sy_s, _ = self._to_screen(star.x, sy)
-                col = (star_rgb[0], star_rgb[1], star_rgb[2], int(star.alpha * 255))
-                arcade.draw_circle_filled(sx_s, sy_s, max(1.0, star.size * scale * 0.95), col)
-
-        # Pass 3: planets (diverse types & sizes) and shrunk rotating asteroids
-        for chunk in chunks:
-            chunk_origin = chunk.chunk_index * 360.0
-            for prop in chunk.props:
-                prop_speed = 0.20 if prop.kind == "planet" else 0.55
-                py_log = (chunk_origin + prop.y - scroll * prop_speed) % (LOGICAL_HEIGHT + 240.0) - 120.0
-                if -120.0 <= py_log <= LOGICAL_HEIGHT + 120.0:
-                    px_s, py_s, _ = self._to_screen(prop.x, py_log)
-                    if prop.kind == "planet":
+            # Pass 3: planets entering gradually from above and exiting below (accounts for outer rings)
+            planet_scroll = scroll * PLANET_SPEED_MULT
+            for chunk in sim.background.chunks_for_layer(
+                PLANET_SPEED_MULT, margin_bottom=220.0, margin_top=220.0
+            ):
+                chunk_origin = chunk.chunk_index * CHUNK_HEIGHT
+                for prop in chunk.props:
+                    if prop.kind != "planet":
+                        continue
+                    py_log = chunk_origin + prop.y - planet_scroll
+                    half_h = 96.0 * prop.scale * 0.85
+                    if -half_h <= py_log <= LOGICAL_HEIGHT + half_h:
+                        px_s, py_s, _ = self._to_screen(prop.x, py_log)
                         self._draw_planet(prop, px_s, py_s, scale)
-                    else:
-                        atex = self._textures.get("prop:asteroid")
-                        if atex:
+
+            # Pass 4: shrunk rotating asteroids entering smoothly from above and exiting below
+            asteroid_scroll = scroll * ASTEROID_SPEED_MULT
+            atex = self._textures.get("prop:asteroid")
+            if atex:
+                for chunk in sim.background.chunks_for_layer(
+                    ASTEROID_SPEED_MULT, margin_bottom=96.0, margin_top=96.0
+                ):
+                    chunk_origin = chunk.chunk_index * CHUNK_HEIGHT
+                    for prop in chunk.props:
+                        if prop.kind != "asteroid":
+                            continue
+                        py_log = chunk_origin + prop.y - asteroid_scroll
+                        half_h = 96.0 * prop.scale * 0.72
+                        if -half_h <= py_log <= LOGICAL_HEIGHT + half_h:
+                            px_s, py_s, _ = self._to_screen(prop.x, py_log)
                             size = 96.0 * prop.scale * scale
                             angle = (prop.rotation + prop.spin_speed * self._elapsed) % 360.0
                             arcade.draw_texture_rect(
@@ -1121,6 +1157,8 @@ class VoidSquadronWindow(arcade.Window):
                                 angle=angle,
                                 pixelated=True,
                             )
+        finally:
+            self.ctx.scissor = prev_scissor
 
         # Pickups (20x20 logical -> 40x40 at 2x, proportional to 48x48 player ship)
         for item in sim.pickups:

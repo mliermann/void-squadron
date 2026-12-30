@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from void_squadron.core.constants import LOGICAL_HEIGHT, LOGICAL_WIDTH
@@ -9,6 +10,13 @@ from void_squadron.core.loader import BiomeDef
 from void_squadron.core.rng import SeededStreams
 
 CHUNK_HEIGHT: float = 360.0
+NEBULA_SPEED_MULT: float = 0.14
+PLANET_SPEED_MULT: float = 0.20
+ASTEROID_SPEED_MULT: float = 0.55
+
+
+def star_speed_mult(layer: int) -> float:
+    return 0.25 + layer * 0.35
 
 
 PLANET_VARIANTS: tuple[str, ...] = (
@@ -90,15 +98,27 @@ class BackgroundDirector:
         self.scroll_y += scroll_speed * dt
         if self.transition_progress < 1.0:
             self.transition_progress = min(1.0, self.transition_progress + dt / 6.0)
-        min_chunk = int(self.scroll_y // CHUNK_HEIGHT) - 1
+        # Keep cached chunks alive until they clear the bottom on the slowest parallax layer
+        slow_scroll = self.scroll_y * NEBULA_SPEED_MULT
+        min_chunk = math.floor((slow_scroll - 280.0) / CHUNK_HEIGHT) - 1
         for k in list(self._cache.keys()):
             if k < min_chunk:
                 del self._cache[k]
 
-    def visible_chunks(self) -> list[BackgroundChunk]:
-        first = int(self.scroll_y // CHUNK_HEIGHT)
-        last = int((self.scroll_y + LOGICAL_HEIGHT) // CHUNK_HEIGHT) + 1
+    def chunks_for_layer(
+        self,
+        speed_mult: float,
+        margin_bottom: float = 0.0,
+        margin_top: float = 0.0,
+    ) -> list[BackgroundChunk]:
+        """Return all deterministic chunks intersecting the viewport for a given parallax speed."""
+        layer_scroll = self.scroll_y * speed_mult
+        first = math.floor((layer_scroll - margin_bottom) / CHUNK_HEIGHT)
+        last = math.floor((layer_scroll + LOGICAL_HEIGHT + margin_top) / CHUNK_HEIGHT)
         return [self.get_chunk(idx) for idx in range(first, last + 1)]
+
+    def visible_chunks(self) -> list[BackgroundChunk]:
+        return self.chunks_for_layer(1.0, margin_bottom=0.0, margin_top=CHUNK_HEIGHT)
 
     def get_chunk(self, chunk_index: int) -> BackgroundChunk:
         if chunk_index in self._cache:
