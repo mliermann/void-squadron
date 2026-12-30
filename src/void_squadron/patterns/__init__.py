@@ -13,51 +13,65 @@ def update_enemy_position(enemy: EnemyEntity, dt: float, player_x: float) -> Non
     enemy.age += dt
     t = enemy.age
     mv = enemy.movement
+    side = -1.0 if enemy.origin_x >= LOGICAL_WIDTH * 0.5 else 1.0
 
     if mv == "straight":
         enemy.y -= enemy.speed * dt
+        enemy.x = enemy.origin_x + math.sin(t * 1.65) * 38.0 * side
     elif mv == "sine":
         enemy.y -= enemy.speed * dt
         enemy.x = enemy.origin_x + math.sin(t * 3.4) * 46.0
     elif mv == "swoop_retreat":
         enemy.y -= enemy.speed * (0.95 if t < 2.2 else -0.55) * dt
-        enemy.x = enemy.origin_x + math.sin(t * 1.9) * 82.0
+        enemy.x = enemy.origin_x + math.sin(t * 1.9) * 86.0 * side
     elif mv == "drift_pause":
         if t < 2.1 or t > 6.5:
             enemy.y -= enemy.speed * dt
+        else:
+            enemy.y += math.sin((t - 2.1) * 2.2) * 22.0 * dt
+        enemy.x = enemy.origin_x + math.sin(t * 1.35) * 72.0 * side
     elif mv == "lane_stop":
         target_y = 540.0
-        if enemy.y > target_y:
-            enemy.y -= enemy.speed * dt
-        elif t > 7.5:
+        if t > 7.5:
             enemy.y += enemy.speed * 0.9 * dt
-    elif mv == "escort_hover":
-        if enemy.y > 490.0 and t < 8.5:
+        elif enemy.y > target_y:
             enemy.y -= enemy.speed * dt
-        elif t >= 8.5:
-            enemy.y += enemy.speed * 0.85 * dt
         else:
-            enemy.x = enemy.origin_x + math.sin(t * 1.1) * 58.0
+            enemy.y += math.sin((t - 2.2) * 2.0) * 16.0 * dt
+        enemy.x = enemy.origin_x + math.sin(t * 1.35) * 74.0 * side
+    elif mv == "escort_hover":
+        if t >= 8.5:
+            enemy.y += enemy.speed * 0.85 * dt
+        elif enemy.y > 490.0:
+            enemy.y -= enemy.speed * dt
+        else:
+            enemy.y += math.sin(t * 2.1) * 18.0 * dt
+        enemy.x = enemy.origin_x + math.sin(t * 1.2) * 66.0 * side
     elif mv == "diagonal_sweep":
         enemy.y -= enemy.speed * 0.72 * dt
-        enemy.x = enemy.origin_x + math.sin(t * 1.6) * 115.0
+        enemy.x = enemy.origin_x + math.sin(t * 1.6) * 115.0 * side
     elif mv == "orbit_adaptive":
-        if enemy.y > 510.0 and t < 11.0:
-            enemy.y -= enemy.speed * 0.9 * dt
-        elif t >= 11.0:
+        if t >= 11.0:
             enemy.y += enemy.speed * 0.75 * dt
+            enemy.x += math.cos(t * 2.5) * 48.0 * dt
+        elif enemy.y > 510.0:
+            enemy.y -= enemy.speed * 0.9 * dt
+            enemy.x += math.cos(t * 2.2) * 64.0 * dt
         else:
             steer = max(-1.0, min(1.0, (player_x - enemy.x) / 140.0))
-            enemy.x += (steer * 68.0 + math.cos(t * 2.5) * 48.0) * dt
-            enemy.y += math.sin(t * 2.0) * 28.0 * dt
+            enemy.x += (steer * 76.0 + math.cos(t * 2.5) * 56.0) * dt
+            enemy.y += math.sin(t * 2.2) * 32.0 * dt
     elif mv == "boss_patrol":
         target_y = 575.0 if enemy.is_boss else 545.0
+        amplitude = 115.0 if enemy.is_boss else 135.0
+        speed_f = 0.65 + (enemy.phase - 1) * 0.16
         if enemy.y > target_y:
             enemy.y -= enemy.speed * dt
+            entry_blend = max(0.0, min(1.0, (740.0 - enemy.y) / 160.0))
         else:
-            amplitude = 115.0 if enemy.is_boss else 135.0
-            speed_f = 0.65 + (enemy.phase - 1) * 0.16
-            enemy.x = LOGICAL_WIDTH * 0.5 + math.sin(t * speed_f) * amplitude
+            entry_blend = 1.0
+            enemy.y = target_y + math.sin(t * 1.35) * 12.0
+        enemy.x = LOGICAL_WIDTH * 0.5 + math.sin(t * speed_f) * amplitude * entry_blend
     else:
         enemy.y -= enemy.speed * dt
 

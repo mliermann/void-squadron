@@ -42,25 +42,44 @@ def test_background_director_chunks_cache_eviction_and_biome_transition() -> Non
     bg.update(4.0, scroll_speed=150.0)
     assert bg.transition_progress == 1.0
 
-    # Ensure deterministic chunk regeneration produces varied planets, rotating asteroids, and nebulae
+    # Ensure deterministic chunk regeneration produces smaller/larger planets, 1-2 moons,
+    # asteroid clusters of 2-4 individually sized & rotated rocks, and distinct nebulae + galaxies
     planet_variants: set[str] = set()
     planet_scales: list[float] = []
-    has_rotating_asteroid = False
-    has_nebula = False
-    for idx in range(80):
+    moon_counts: set[int] = set()
+    cluster_sizes: list[int] = []
+    nebula_variants: set[str] = set()
+    galaxy_variants: set[str] = set()
+    has_varied_cluster = False
+    for idx in range(120):
         c = bg.get_chunk(idx)
-        if c.nebulae:
-            has_nebula = True
+        for neb in c.nebulae:
+            if neb.kind == "galaxy":
+                galaxy_variants.add(neb.variant)
+            else:
+                nebula_variants.add(neb.variant)
+        asteroids = [p for p in c.props if p.kind == "asteroid"]
+        if asteroids:
+            cluster_sizes.append(len(asteroids))
+            if (
+                len({a.scale for a in asteroids}) >= 2
+                and len({a.rotation for a in asteroids}) >= 2
+                and any(a.spin_speed != 0.0 for a in asteroids)
+            ):
+                has_varied_cluster = True
         for p in c.props:
             if p.kind == "planet":
                 planet_variants.add(p.variant)
                 planet_scales.append(p.scale)
-            elif p.kind == "asteroid":
-                has_rotating_asteroid = has_rotating_asteroid or (p.spin_speed != 0.0 and p.scale < 0.7)
-    assert len(planet_variants) >= 3
-    assert max(planet_scales) - min(planet_scales) >= 0.5
-    assert has_rotating_asteroid
-    assert has_nebula
+                moon_counts.add(len(p.moons))
+    assert len(planet_variants) >= 4
+    assert min(planet_scales) < 0.45
+    assert max(planet_scales) - min(planet_scales) >= 0.9
+    assert 1 in moon_counts and 2 in moon_counts
+    assert cluster_sizes and all(2 <= sz <= 4 for sz in cluster_sizes)
+    assert has_varied_cluster
+    assert len(nebula_variants) >= 3
+    assert len(galaxy_variants) >= 3
 
 
 def test_choose_biome_for_stage_cycles_without_immediate_repeat() -> None:

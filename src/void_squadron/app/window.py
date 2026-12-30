@@ -1060,28 +1060,269 @@ class VoidSquadronWindow(arcade.Window):
     def _draw_nebula(self, neb: NebulaPatch, sx: float, sy: float, scale: float) -> None:
         c1 = _hex_to_rgb(neb.color_hex, (76, 29, 149))
         c2 = _hex_to_rgb(neb.secondary_hex, (14, 116, 144))
+        core = _hex_to_rgb(neb.core_hex, (254, 243, 199))
         w = neb.width * scale
         h = neb.height * scale
-        a_base = int(neb.alpha * 255)
-        arcade.draw_ellipse_filled(sx, sy, w, h, (c1[0], c1[1], c1[2], max(8, a_base // 2)), tilt_angle=neb.tilt)
+        a_base = max(18, min(145, int(neb.alpha * 255)))
+        tilt_rad = math.radians(neb.tilt)
+        ct, st = math.cos(tilt_rad), math.sin(tilt_rad)
+
+        def to_rot(lx: float, ly: float) -> tuple[float, float]:
+            return sx + lx * ct - ly * st, sy + lx * st + ly * ct
+
+        if neb.kind == "galaxy":
+            aspect = max(0.35, min(0.95, h / max(1.0, w)))
+            rx = w * 0.48
+            ry = rx * aspect
+
+            if neb.variant == "elliptical_galaxy":
+                for mult, a_fac, rgb in (
+                    (1.15, 0.24, c2),
+                    (0.86, 0.42, c1),
+                    (0.58, 0.65, c1),
+                    (0.34, 0.85, core),
+                    (0.16, 1.0, (255, 252, 240)),
+                ):
+                    arcade.draw_ellipse_filled(
+                        sx, sy, w * mult, h * mult,
+                        (rgb[0], rgb[1], rgb[2], max(12, min(205, int(a_base * a_fac)))),
+                        tilt_angle=neb.tilt,
+                    )
+                return
+
+            if neb.variant == "ring_galaxy":
+                arcade.draw_ellipse_filled(
+                    sx, sy, w * 0.92, h * 0.92,
+                    (c2[0], c2[1], c2[2], max(10, int(a_base * 0.22))),
+                    tilt_angle=neb.tilt,
+                )
+                arcade.draw_ellipse_outline(
+                    sx, sy, w * 0.84, h * 0.84,
+                    (c1[0], c1[1], c1[2], max(24, min(180, int(a_base * 0.88)))),
+                    border_width=max(2.0, 5.5 * scale),
+                    tilt_angle=neb.tilt,
+                )
+                arcade.draw_ellipse_outline(
+                    sx, sy, w * 0.78, h * 0.78,
+                    (c2[0], c2[1], c2[2], max(18, min(155, int(a_base * 0.65)))),
+                    border_width=max(1.0, 2.2 * scale),
+                    tilt_angle=neb.tilt,
+                )
+                for idx in range(10):
+                    ang = (idx / 10.0) * math.tau
+                    kx, ky = to_rot(math.cos(ang) * rx * 0.88, math.sin(ang) * ry * 0.88)
+                    arcade.draw_circle_filled(
+                        kx, ky, max(1.2, (1.8 + (idx % 3) * 0.5) * scale),
+                        (core[0], core[1], core[2], max(28, min(195, int(a_base * 0.9)))),
+                    )
+                cx_off, cy_off = to_rot(rx * 0.08, -ry * 0.05)
+                arcade.draw_circle_filled(cx_off, cy_off, max(3.5, rx * 0.16), (c2[0], c2[1], c2[2], int(a_base * 0.55)))
+                arcade.draw_circle_filled(cx_off, cy_off, max(2.2, rx * 0.09), (core[0], core[1], core[2], min(220, int(a_base * 1.4))))
+                return
+
+            # spiral_galaxy or barred_spiral
+            arcade.draw_ellipse_filled(
+                sx, sy, w * 1.06, h * 1.06,
+                (c2[0], c2[1], c2[2], max(10, int(a_base * 0.20))),
+                tilt_angle=neb.tilt,
+            )
+            if neb.variant == "barred_spiral":
+                arcade.draw_ellipse_filled(
+                    sx, sy, w * 0.44, h * 0.16,
+                    (core[0], core[1], core[2], max(24, min(175, int(a_base * 0.82)))),
+                    tilt_angle=neb.tilt,
+                )
+
+            arm_count = max(2, min(3, neb.arms))
+            steps = 11
+            for arm_idx in range(arm_count):
+                arm_base = arm_idx * (math.tau / arm_count)
+                for step in range(1, steps + 1):
+                    frac = step / steps
+                    theta = arm_base + frac * 2.55
+                    rad_x = (0.14 + 0.84 * frac) * rx
+                    rad_y = (0.14 + 0.84 * frac) * ry
+                    px_g, py_g = to_rot(math.cos(theta) * rad_x, math.sin(theta) * rad_y)
+                    blob_r = max(1.8, (1.0 - frac * 0.62) * (w * 0.085))
+                    arm_col = c1 if step % 2 == 0 else c2
+                    blob_a = max(14, min(175, int(a_base * (1.05 - frac * 0.65))))
+                    arcade.draw_circle_filled(px_g, py_g, blob_r, (arm_col[0], arm_col[1], arm_col[2], blob_a))
+                    if step in (3, 6, 9):
+                        arcade.draw_circle_filled(
+                            px_g, py_g, max(1.1, blob_r * 0.38),
+                            (core[0], core[1], core[2], min(200, int(blob_a * 1.15))),
+                        )
+
+            # Luminous galactic core bulge
+            arcade.draw_ellipse_filled(
+                sx, sy, w * 0.28, h * 0.28,
+                (c2[0], c2[1], c2[2], max(22, min(185, int(a_base * 0.85)))),
+                tilt_angle=neb.tilt,
+            )
+            arcade.draw_ellipse_filled(
+                sx, sy, w * 0.16, h * 0.16,
+                (core[0], core[1], core[2], max(38, min(230, int(a_base * 1.45)))),
+                tilt_angle=neb.tilt,
+            )
+            arcade.draw_circle_filled(sx, sy, max(1.8, w * 0.032), (255, 255, 255, min(240, int(a_base * 1.7))))
+            return
+
+        # Visually distinct nebula silhouettes
+        if neb.variant == "planetary_ring":
+            arcade.draw_ellipse_filled(
+                sx, sy, w * 0.92, h * 0.92,
+                (c1[0], c1[1], c1[2], max(14, int(a_base * 0.30))),
+                tilt_angle=neb.tilt,
+            )
+            arcade.draw_ellipse_outline(
+                sx, sy, w * 0.72, h * 0.72,
+                (c1[0], c1[1], c1[2], max(28, min(170, int(a_base * 0.85)))),
+                border_width=max(4.0, 12.0 * scale),
+                tilt_angle=neb.tilt,
+            )
+            arcade.draw_ellipse_outline(
+                sx, sy, w * 0.56, h * 0.56,
+                (c2[0], c2[1], c2[2], max(24, min(165, int(a_base * 0.78)))),
+                border_width=max(2.5, 6.5 * scale),
+                tilt_angle=neb.tilt,
+            )
+            arcade.draw_ellipse_outline(
+                sx, sy, w * 0.64, h * 0.64,
+                (core[0], core[1], core[2], max(16, min(130, int(a_base * 0.45)))),
+                border_width=max(1.0, 2.0 * scale),
+                tilt_angle=neb.tilt,
+            )
+            arcade.draw_circle_filled(sx, sy, max(1.6, 2.4 * scale), (248, 250, 252, min(230, int(a_base * 1.8))))
+            return
+
+        if neb.variant == "bipolar_jet":
+            for sign in (-1.0, 1.0):
+                lx_c, ly_c = to_rot(sign * w * 0.22, 0.0)
+                arcade.draw_ellipse_filled(
+                    lx_c, ly_c, w * 0.56, h * 0.76,
+                    (c1[0], c1[1], c1[2], max(18, int(a_base * 0.55))),
+                    tilt_angle=neb.tilt,
+                )
+                kx_c, ky_c = to_rot(sign * w * 0.28, 0.0)
+                arcade.draw_ellipse_filled(
+                    kx_c, ky_c, w * 0.34, h * 0.46,
+                    (c2[0], c2[1], c2[2], max(22, int(a_base * 0.68))),
+                    tilt_angle=neb.tilt,
+                )
+            arcade.draw_ellipse_filled(
+                sx, sy, w * 0.14, h * 0.48,
+                (core[0], core[1], core[2], max(26, min(180, int(a_base * 0.9)))),
+                tilt_angle=neb.tilt,
+            )
+            arcade.draw_circle_filled(sx, sy, max(1.8, 3.0 * scale), (255, 255, 255, min(225, int(a_base * 1.6))))
+            return
+
+        if neb.variant == "pillar_rift":
+            arcade.draw_ellipse_filled(
+                sx, sy, w, h * 0.88,
+                (c1[0], c1[1], c1[2], max(18, int(a_base * 0.46))),
+                tilt_angle=neb.tilt,
+            )
+            for idx, (ox_f, oy_f, pw_f, ph_f) in enumerate((
+                (-0.18, -0.06, 0.24, 0.64),
+                (0.04, 0.04, 0.20, 0.54),
+                (0.24, -0.08, 0.16, 0.44),
+            )):
+                px_r, py_r = to_rot(ox_f * w, oy_f * h)
+                arcade.draw_ellipse_filled(
+                    px_r, py_r, w * pw_f, h * ph_f,
+                    (c2[0], c2[1], c2[2], max(22, int(a_base * 0.62))),
+                    tilt_angle=neb.tilt + 12.0,
+                )
+                rx_tip, ry_tip = to_rot(ox_f * w + w * 0.03, (oy_f + ph_f * 0.42) * h)
+                arcade.draw_circle_filled(
+                    rx_tip, ry_tip, max(1.5, (2.2 + (idx == 0)) * scale),
+                    (core[0], core[1], core[2], min(210, int(a_base * 1.3))),
+                )
+            return
+
+        # emission_cloud (bright textured multi-lobe nebula + embedded star nursery)
+        arcade.draw_ellipse_filled(
+            sx, sy, w, h,
+            (c1[0], c1[1], c1[2], max(16, int(a_base * 0.42))),
+            tilt_angle=neb.tilt,
+        )
         arcade.draw_ellipse_filled(
             sx + w * 0.14, sy - h * 0.10, w * 0.72, h * 0.68,
-            (c2[0], c2[1], c2[2], max(10, int(a_base * 0.75))), tilt_angle=neb.tilt - 18.0,
+            (c2[0], c2[1], c2[2], max(20, int(a_base * 0.62))),
+            tilt_angle=neb.tilt - 18.0,
         )
         arcade.draw_ellipse_filled(
-            sx - w * 0.10, sy + h * 0.08, w * 0.46, h * 0.42,
-            (c1[0], c1[1], c1[2], max(12, a_base)), tilt_angle=neb.tilt + 12.0,
+            sx - w * 0.12, sy + h * 0.09, w * 0.48, h * 0.42,
+            (c1[0], c1[1], c1[2], max(24, int(a_base * 0.78))),
+            tilt_angle=neb.tilt + 14.0,
         )
         arcade.draw_ellipse_filled(
-            sx, sy, w * 0.24, h * 0.22,
-            (248, 250, 252, max(6, a_base // 3)), tilt_angle=neb.tilt,
+            sx, sy, w * 0.28, h * 0.22,
+            (core[0], core[1], core[2], max(18, int(a_base * 0.45))),
+            tilt_angle=neb.tilt,
+        )
+        for sx_f, sy_f in ((-0.08, 0.04), (0.06, -0.05), (0.0, 0.02)):
+            nx_k, ny_k = to_rot(sx_f * w, sy_f * h)
+            arcade.draw_circle_filled(nx_k, ny_k, max(1.3, 1.9 * scale), (255, 255, 255, min(215, int(a_base * 1.35))))
+
+    def _draw_moon(
+        self,
+        mx: float,
+        my: float,
+        moon_radius: float,
+        color_hex: str,
+        index: int,
+    ) -> None:
+        mc = _hex_to_rgb(color_hex, (203, 213, 225))
+        arcade.draw_circle_filled(mx, my, moon_radius * 1.18, (mc[0], mc[1], mc[2], 38))
+        arcade.draw_circle_filled(mx, my, moon_radius, mc)
+        if moon_radius >= 3.5:
+            crater_col = (max(0, mc[0] - 42), max(0, mc[1] - 42), max(0, mc[2] - 42), 130)
+            cx_s = -0.25 if index % 2 == 0 else 0.22
+            arcade.draw_circle_filled(mx + moon_radius * cx_s, my + moon_radius * 0.22, max(1.0, moon_radius * 0.22), crater_col)
+            arcade.draw_circle_filled(mx - moon_radius * 0.14, my - moon_radius * 0.26, max(1.0, moon_radius * 0.15), crater_col)
+        arcade.draw_circle_filled(
+            mx + moon_radius * 0.26,
+            my - moon_radius * 0.16,
+            moon_radius * 0.72,
+            (10, 16, 32, 110),
         )
 
     def _draw_planet(self, prop: BackgroundProp, sx: float, sy: float, scale: float) -> None:
         size = 96.0 * prop.scale * scale
         radius = size * 0.44
         variant = prop.variant
+        orbit_tilt = math.radians(prop.rotation - 14.0)
+        oct_c, oct_s = math.cos(orbit_tilt), math.sin(orbit_tilt)
 
+        moon_positions: list[tuple[float, float, float, float, str, int]] = []
+        for idx, moon in enumerate(prop.moons):
+            ang = math.radians((moon.angle_deg + moon.orbit_speed * self._elapsed) % 360.0)
+            orbit_rx = radius * moon.distance_mult
+            orbit_ry = orbit_rx * 0.38
+            lx = math.cos(ang) * orbit_rx
+            ly = math.sin(ang) * orbit_ry
+            mx = sx + lx * oct_c - ly * oct_s
+            my = sy + lx * oct_s + ly * oct_c
+            m_rad = max(2.2 * scale, radius * moon.scale)
+            depth = math.sin(ang)  # > 0 means behind the planet disc
+            moon_positions.append((mx, my, m_rad, depth, moon.color_hex, idx))
+            arcade.draw_ellipse_outline(
+                sx,
+                sy,
+                orbit_rx * 2.0,
+                orbit_ry * 2.0,
+                (148, 163, 184, 34),
+                border_width=max(0.8, 0.9 * scale),
+                tilt_angle=prop.rotation - 14.0,
+            )
+
+        for mx, my, m_rad, depth, m_hex, idx in moon_positions:
+            if depth > 0.0:
+                self._draw_moon(mx, my, m_rad, m_hex, idx)
+
+        drew_sprite = False
         if variant in ("earth", "terran_moon"):
             ptex = self._textures.get(f"prop:planet:{variant}") or self._textures.get("prop:planet:earth")
             if ptex:
@@ -1091,9 +1332,9 @@ class VoidSquadronWindow(arcade.Window):
                     angle=prop.rotation,
                     pixelated=True,
                 )
-                return
+                drew_sprite = True
 
-        if variant == "ringed_gas":
+        if not drew_sprite and variant == "ringed_gas":
             # Back ring arc, warm gas giant body with bands, and front ring rim
             arcade.draw_ellipse_outline(
                 sx, sy, radius * 3.1, radius * 0.85, (217, 179, 130, 145),
@@ -1113,7 +1354,7 @@ class VoidSquadronWindow(arcade.Window):
                 sx, sy, radius * 2.55, radius * 0.68, (250, 232, 198, 110),
                 border_width=max(1.0, 2.0 * prop.scale * scale), tilt_angle=prop.rotation - 16.0,
             )
-        elif variant == "ice_giant":
+        elif not drew_sprite and variant == "ice_giant":
             arcade.draw_circle_filled(sx, sy, radius * 1.08, (56, 189, 248, 42))
             arcade.draw_circle_filled(sx, sy, radius, (56, 139, 198))
             arcade.draw_ellipse_filled(
@@ -1125,7 +1366,7 @@ class VoidSquadronWindow(arcade.Window):
                 (14, 116, 144, 140), tilt_angle=prop.rotation,
             )
             arcade.draw_circle_filled(sx + radius * 0.28, sy - radius * 0.15, radius * 0.78, (7, 15, 33, 105))
-        elif variant == "lava_world":
+        elif not drew_sprite and variant == "lava_world":
             arcade.draw_circle_filled(sx, sy, radius * 1.08, (244, 63, 94, 46))
             arcade.draw_circle_filled(sx, sy, radius, (68, 28, 36))
             arcade.draw_ellipse_filled(
@@ -1137,7 +1378,7 @@ class VoidSquadronWindow(arcade.Window):
                 (244, 63, 94, 160), tilt_angle=prop.rotation - 18.0,
             )
             arcade.draw_circle_filled(sx + radius * 0.22, sy - radius * 0.12, radius * 0.72, (15, 10, 18, 95))
-        else:  # desert_world
+        elif not drew_sprite:  # desert_world
             arcade.draw_circle_filled(sx, sy, radius * 1.06, (217, 119, 6, 36))
             arcade.draw_circle_filled(sx, sy, radius, (180, 115, 68))
             arcade.draw_ellipse_filled(
@@ -1146,6 +1387,10 @@ class VoidSquadronWindow(arcade.Window):
             )
             arcade.draw_circle_filled(sx - radius * 0.22, sy - radius * 0.18, radius * 0.24, (132, 76, 44, 140))
             arcade.draw_circle_filled(sx + radius * 0.26, sy - radius * 0.16, radius * 0.76, (28, 18, 12, 95))
+
+        for mx, my, m_rad, depth, m_hex, idx in moon_positions:
+            if depth <= 0.0:
+                self._draw_moon(mx, my, m_rad, m_hex, idx)
 
     def _draw_life_and_bomb_icons(self, sim: GameSimulation, scale: float, ox: float, oy: float) -> None:
         p = sim.player
@@ -1404,14 +1649,15 @@ class VoidSquadronWindow(arcade.Window):
             # Pass 3: planets entering gradually from above and exiting below (accounts for outer rings)
             planet_scroll = scroll * PLANET_SPEED_MULT
             for chunk in sim.background.chunks_for_layer(
-                PLANET_SPEED_MULT, margin_bottom=220.0, margin_top=220.0
+                PLANET_SPEED_MULT, margin_bottom=260.0, margin_top=260.0
             ):
                 chunk_origin = chunk.chunk_index * CHUNK_HEIGHT
                 for prop in chunk.props:
                     if prop.kind != "planet":
                         continue
                     py_log = chunk_origin + prop.y - planet_scroll
-                    half_h = 96.0 * prop.scale * 0.85
+                    max_moon = max((m.distance_mult for m in prop.moons), default=1.0)
+                    half_h = 96.0 * prop.scale * max(0.85, max_moon * 0.65)
                     if -half_h <= py_log <= LOGICAL_HEIGHT + half_h:
                         px_s, py_s, _ = self._to_screen(prop.x, py_log)
                         self._draw_planet(prop, px_s, py_s, scale)

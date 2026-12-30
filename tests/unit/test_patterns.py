@@ -99,3 +99,51 @@ def test_all_fire_patterns_emit_expected_projectiles() -> None:
     p3 = build_enemy_projectiles(_make_enemy(fire_pattern="rotating_spiral", phase=3, is_boss=True), 240.0, 96.0, 1.0)
     assert len(p1) == 6
     assert len(p3) == 13
+
+
+def test_all_enemy_archetypes_move_continuously() -> None:
+    from void_squadron.core.loader import load_content
+
+    content = load_content()
+    for arch_id, arch in content.enemies.items():
+        e = EnemyEntity(
+            entity_id=7,
+            archetype_id=arch_id,
+            faction="klaed",
+            x=180.0,
+            y=748.0,
+            origin_x=180.0,
+            hp=arch.hp,
+            max_hp=arch.hp,
+            radius=arch.radius,
+            speed=arch.speed,
+            score_value=arch.score,
+            movement=arch.movement,
+            fire_pattern=arch.fire_pattern,
+            fire_cooldown=arch.fire_cooldown,
+            is_boss=(arch_id == "stage_boss"),
+            is_mini_boss=(arch_id == "mini_boss"),
+        )
+        xs = [e.x]
+        ys = [e.y]
+        frozen_streak = 0
+        max_frozen_streak = 0
+        for _ in range(720):  # 12 seconds
+            px, py = e.x, e.y
+            update_enemy_position(e, 1.0 / 60.0, player_x=310.0)
+            xs.append(e.x)
+            ys.append(e.y)
+            if abs(e.x - px) < 0.02 and abs(e.y - py) < 0.02:
+                frozen_streak += 1
+                max_frozen_streak = max(max_frozen_streak, frozen_streak)
+            else:
+                frozen_streak = 0
+            if not (e.is_boss or e.is_mini_boss) and (e.y < -80.0 or (e.age > 3.0 and e.y > 800.0)):
+                break
+
+        assert (max(xs) - min(xs)) >= 50.0, f"{arch_id} lacked horizontal movement"
+        assert (max(ys) - min(ys)) >= 120.0, f"{arch_id} lacked vertical movement"
+        assert max_frozen_streak < 15, f"{arch_id} stalled for {max_frozen_streak} ticks"
+        if arch_id == "sniper":
+            # Sniper must retreat cleanly rather than deadlocking at y=540
+            assert e.y > 760.0
