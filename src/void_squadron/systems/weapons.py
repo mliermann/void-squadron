@@ -41,6 +41,7 @@ def fire_player_weapons(player: PlayerState, dt: float) -> list[ProjectileEntity
                         from_player=True,
                         color="#f59e0b",
                         kind="spread",
+                        source_weapon="spread_shot",
                     )
                 )
         elif w == "rapid_pulse":
@@ -60,6 +61,7 @@ def fire_player_weapons(player: PlayerState, dt: float) -> list[ProjectileEntity
                         from_player=True,
                         color="#22d3ee",
                         kind="pulse",
+                        source_weapon="rapid_pulse",
                     )
                 )
         elif w == "piercing_beam":
@@ -80,6 +82,7 @@ def fire_player_weapons(player: PlayerState, dt: float) -> list[ProjectileEntity
                         piercing=True,
                         color="#e879f9",
                         kind="beam",
+                        source_weapon="piercing_beam",
                     )
                 )
         else:  # primary_laser
@@ -106,6 +109,7 @@ def fire_player_weapons(player: PlayerState, dt: float) -> list[ProjectileEntity
                         from_player=True,
                         color="#38bdf8",
                         kind="laser",
+                        source_weapon="primary_laser",
                     )
                 )
 
@@ -127,6 +131,7 @@ def fire_player_weapons(player: PlayerState, dt: float) -> list[ProjectileEntity
                     homing=True,
                     color="#fb7185",
                     kind="missile",
+                    source_weapon="homing_missiles",
                 )
             )
 

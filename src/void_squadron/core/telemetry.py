@@ -9,10 +9,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from void_squadron.core.constants import LOGICAL_WIDTH, SAFE_MARGIN_X
+from void_squadron.core.constants import LOGICAL_WIDTH, PLAYER_BASE_SPEED, SAFE_MARGIN_X
 from void_squadron.entities import InputFrame, ProjectileEntity
 
-TELEMETRY_SCHEMA_VERSION = 1
+TELEMETRY_SCHEMA_VERSION = 2
 REPLAY_FORMAT_VERSION = 1
 DEFAULT_SAMPLE_EVERY = 10  # 6 Hz at 60 Hz fixed tick
 CORRIDOR_BINS = 12
@@ -28,6 +28,9 @@ class ThreatMetrics:
     escape_openness: float  # 0.0 (walled off) .. 1.0 (completely clear)
     min_tti: float | None  # shortest predicted time-to-impact within lookahead
     blocked_lanes: tuple[bool, ...]
+    nearest_open_lane_px: float = 0.0
+    open_lane_center_x: float = LOGICAL_WIDTH * 0.5
+    reachability: float = 0.0  # >1.0 means nearest open lane is unreachable before min_tti
 
 
 def compute_threat_metrics(
@@ -39,7 +42,7 @@ def compute_threat_metrics(
     lookahead_s: float = CORRIDOR_LOOKAHEAD_SECONDS,
     num_lanes: int = CORRIDOR_BINS,
 ) -> ThreatMetrics:
-    """Compute nearby bullet density and horizontal escape-corridor openness at player.y."""
+    """Compute nearby bullet density, escape-corridor openness, and reachability at player.y."""
     b60 = 0
     b120 = 0
     min_tti: float | None = None
@@ -86,13 +89,46 @@ def compute_threat_metrics(
                 if abs(b.x - lane_center) <= lane_w * 0.5 + b.radius + player_radius:
                     blocked[idx] = True
 
-    open_count = sum(1 for flag in blocked if not flag)
+    open_centers = [
+        SAFE_MARGIN_X + (idx + 0.5) * lane_w
+        for idx, flag in enumerate(blocked)
+        if not flag
+    ]
+    open_count = len(open_centers)
+    if open_centers:
+        best_center = min(open_centers, key=lambda cx: abs(cx - player_x))
+        nearest_px = max(0.0, abs(best_center - player_x) - lane_w * 0.4)
+        if min_tti is not None:
+            reach = nearest_px / max(1.0, PLAYER_BASE_SPEED * max(0.04, min_tti))
+        else:
+            reach = 0.0
+    else:
+        best_center = LOGICAL_WIDTH * 0.5
+        nearest_px = usable_w
+        reach = 9.99 if min_tti is not None else 1.5
+
     return ThreatMetrics(
         bullets_60=b60,
         bullets_120=b120,
         escape_openness=round(open_count / max(1, num_lanes), 3),
         min_tti=round(min_tti, 3) if min_tti is not None else None,
         blocked_lanes=tuple(blocked),
+        nearest_open_lane_px=round(nearest_px, 1),
+        open_lane_center_x=round(best_center, 1),
+        reachability=round(min(9.99, reach), 3),
+    )
+
+
+def quantize_input(inp: InputFrame, steps: int = 16) -> InputFrame:
+    """Round analog movement to a coarse grid before simulation so RLE replays compress tightly while staying bit-exact."""
+    mx = round(max(-1.0, min(1.0, inp.move_x)) * steps) / steps
+    my = round(max(-1.0, min(1.0, inp.move_y)) * steps) / steps
+    return InputFrame(
+        move_x=mx,
+        move_y=my,
+        fire=inp.fire,
+        focus=inp.focus,
+        roll_or_bomb=inp.roll_or_bomb,
     )
 
 

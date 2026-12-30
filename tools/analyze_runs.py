@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pure-stdlib balance analyzer and diff reporter for Void Squadron telemetry runs."""
+"""Pure-stdlib balance analyzer and diff reporter for Void Squadron telemetry runs (schema v1 & v2)."""
 
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ from typing import Any
 
 LOGICAL_WIDTH = 480.0
 LOGICAL_HEIGHT = 720.0
+SAFE_MARGIN_X = 24.0
+SAFE_MARGIN_BOTTOM = 40.0
 MAX_ENEMIES = 80
 MAX_ENEMY_BULLETS = 250
 TICKS_PER_SECOND = 60.0
@@ -55,11 +57,10 @@ def _load_telemetry(path: Path) -> tuple[dict[str, Any], list[dict[str, Any]], l
 def _find_telemetry_files(directory: Path) -> list[Path]:
     if not directory.exists():
         raise FileNotFoundError(f"Telemetry directory not found: {directory}")
-    files = sorted(
+    return sorted(
         p for p in directory.rglob("*")
         if p.is_file() and (p.name.endswith(".telemetry.jsonl.gz") or p.name.endswith(".telemetry.jsonl"))
     )
-    return files
 
 
 def _bin_xy(x: float, y: float, cols: int = 6, rows: int = 8) -> tuple[int, int]:
@@ -89,6 +90,7 @@ def analyze_directory(
     directory: Path,
     *,
     unfair_tti: float = 0.25,
+    strict_unfair: bool = False,
     escape_warn: float = 0.35,
     kill_ratio_warn: float = 2.5,
     cap_warn: float = 0.90,
@@ -96,6 +98,10 @@ def analyze_directory(
     files = _find_telemetry_files(directory)
     if not files:
         raise ValueError(f"No *.telemetry.jsonl(.gz) files found in {directory}")
+
+    telemetry_bytes = sum(p.stat().st_size for p in files)
+    replay_files = sorted(directory.rglob("*.replay.json.gz"))
+    replay_bytes = sum(p.stat().st_size for p in replay_files)
 
     runs: list[dict[str, Any]] = []
     by_group: dict[tuple[str, str], dict[str, Any]] = defaultdict(
@@ -105,9 +111,13 @@ def analyze_directory(
             "stages": [],
             "durations_s": [],
             "hits": 0,
+            "open_zero_hits": 0,
+            "wall_pinned_hits": 0,
             "shield_hits": 0,
             "near_misses": 0,
             "bombs_used": 0,
+            "rolls_used": 0,
+            "extra_lives": 0,
             "unfair_hits": 0,
             "clears": 0,
             "game_overs": 0,
@@ -121,13 +131,21 @@ def analyze_directory(
     arch_spawns: Counter[str] = Counter()
     arch_kills: Counter[str] = Counter()
     arch_escapes: Counter[str] = Counter()
+    arch_escapes_top: Counter[str] = Counter()
+    arch_escapes_bottom: Counter[str] = Counter()
     arch_ttk: dict[str, list[float]] = defaultdict(list)
+    weapon_kills: Counter[str] = Counter()
+    pickup_stats: dict[str, Counter[str]] = defaultdict(Counter)
+    by_stage: dict[tuple[str, int], dict[str, Any]] = defaultdict(
+        lambda: {"samples": 0, "downtime": 0, "hits": 0, "deaths": 0, "dur_s": [], "score_delta": []}
+    )
 
     lethality: dict[tuple[str, str, str, int], dict[str, Any]] = defaultdict(
         lambda: {
             "hits": 0,
             "shield_hits": 0,
             "unfair_hits": 0,
+            "open_zero_hits": 0,
             "openness_vals": [],
             "tti_vals": [],
         }
@@ -146,11 +164,25 @@ def analyze_directory(
     peak_enemy_bullets = 0
     enemy_cap_hits = 0
     bullet_cap_hits = 0
+    enemy_cap_drops = 0
+    enemy_bullet_cap_drops = 0
+    player_bullet_cap_drops = 0
+    shield_aura_blocked = 0
+
+    total_kills = 0
+    off_screen_kills = 0
     total_hits = 0
+    total_open_zero_hits = 0
+    total_wall_pinned_hits = 0
+    total_hits_with_bomb = 0
     total_shield_hits = 0
     total_unfair_hits = 0
     total_near_misses = 0
     total_bombs = 0
+    total_bomb_kills = 0
+    total_bomb_bullets = 0
+    total_rolls = 0
+    total_extra_lives = 0
     total_pickups_spawned = 0
     total_pickups_collected = 0
     total_spawns = 0
@@ -192,14 +224,13 @@ def analyze_directory(
         )
 
         sample_idx = 0
-        last_sample_tti: float | None = None
+        last_sample: dict[str, Any] | None = None
         sorted_samples = sorted(samples, key=lambda s: int(s.get("tick", 0)))
 
         for ev in events:
             ev_tick = int(ev.get("tick", 0))
             while sample_idx < len(sorted_samples) and int(sorted_samples[sample_idx].get("tick", 0)) < ev_tick:
-                raw_tti = sorted_samples[sample_idx].get("min_tti")
-                last_sample_tti = float(raw_tti) if raw_tti is not None else None
+                last_sample = sorted_samples[sample_idx]
                 sample_idx += 1
 
             kind = ev.get("kind")
@@ -212,43 +243,109 @@ def analyze_directory(
             elif kind == "enemy_destroyed":
                 arch = str(ev.get("archetype", "unknown"))
                 arch_kills[arch] += 1
+                total_kills += 1
+                ey = float(ev.get("y", 360.0))
+                if ev.get("off_screen") or ey > LOGICAL_HEIGHT or ey < 0.0:
+                    off_screen_kills += 1
+                wsrc = str(ev.get("weapon_source", "") or "unknown")
+                weapon_kills[wsrc] += 1
                 arch_ttk[arch].append(float(ev.get("ttl_alive", 0)) / TICKS_PER_SECOND)
             elif kind == "enemy_escaped":
                 arch = str(ev.get("archetype", "unknown"))
                 arch_escapes[arch] += 1
+                if ev.get("exit") == "top":
+                    arch_escapes_top[arch] += 1
+                else:
+                    arch_escapes_bottom[arch] += 1
             elif kind == "near_miss":
                 total_near_misses += 1
                 grp["near_misses"] += 1
             elif kind == "bomb_used":
                 total_bombs += 1
                 grp["bombs_used"] += 1
+                total_bomb_kills += int(ev.get("enemies_killed", 0))
+                total_bomb_bullets += int(ev.get("bullets_cleared", 0))
+            elif kind == "player_roll":
+                total_rolls += 1
+                grp["rolls_used"] += 1
+            elif kind == "extra_life":
+                total_extra_lives += 1
+                grp["extra_lives"] += 1
+            elif kind == "run_counters":
+                enemy_cap_drops += int(ev.get("enemy_cap_drops", 0))
+                enemy_bullet_cap_drops += int(ev.get("enemy_bullet_cap_drops", 0))
+                player_bullet_cap_drops += int(ev.get("player_bullet_cap_drops", 0))
+                shield_aura_blocked += int(ev.get("shield_aura_blocked_damage", 0))
+            elif kind == "stage_summary":
+                st = int(ev.get("stage", 1))
+                if st in (1, 2):
+                    by_stage[(difficulty, st)]["dur_s"].append(float(ev.get("duration_s", 0.0)))
+                    by_stage[(difficulty, st)]["score_delta"].append(int(ev.get("score_delta", 0)))
             elif kind == "pickup_spawned":
+                pid = str(ev.get("pickup_id", "unknown"))
+                pickup_stats[pid]["spawned"] += 1
                 total_pickups_spawned += 1
                 grp["pickups_spawned"] += 1
             elif kind == "pickup_collected":
+                pid = str(ev.get("pickup_id", "unknown"))
+                pickup_stats[pid]["collected"] += 1
                 total_pickups_collected += 1
                 grp["pickups_collected"] += 1
+            elif kind == "pickup_missed":
+                pid = str(ev.get("pickup_id", "unknown"))
+                pickup_stats[pid]["missed"] += 1
             elif kind in ("player_hit", "shield_hit"):
                 arch = str(ev.get("source_archetype", "") or "unknown")
                 pattern = str(ev.get("source_pattern", "") or "unknown")
                 bkind = str(ev.get("bullet_kind", "") or ev.get("cause", "hit"))
                 phase = int(ev.get("source_phase", 0) or 0)
                 openness = ev.get("openness")
+                reach = ev.get("reachability")
                 min_tti = ev.get("min_tti")
-                # Use impact openness plus the *preceding* sample's TTI so the colliding
-                # bullet itself (tti=0.0 at impact) doesn't misclassify fair hits as unfair.
-                is_unfair = (
-                    (openness is not None and float(openness) <= 0.0)
-                    or (last_sample_tti is not None and last_sample_tti < unfair_tti)
+                hx = float(ev.get("x", 240.0))
+                hy = float(ev.get("y", 96.0))
+                open_zero = openness is not None and float(openness) <= 0.0
+                wall_pinned = bool(
+                    ev.get("wall_clamped_x")
+                    or ev.get("wall_clamped_y")
+                    or hx <= SAFE_MARGIN_X + 1.0
+                    or hx >= LOGICAL_WIDTH - SAFE_MARGIN_X - 1.0
+                    or hy <= SAFE_MARGIN_BOTTOM + 1.0
                 )
+                prev_tti = last_sample.get("min_tti") if last_sample else None
+                prev_reach = last_sample.get("reachability") if last_sample else None
+                if strict_unfair:
+                    is_unfair = open_zero or (reach is not None and float(reach) > 1.0)
+                elif prev_reach is not None:
+                    is_unfair = open_zero or float(prev_reach) > 1.0
+                else:
+                    is_unfair = open_zero or (prev_tti is not None and float(prev_tti) < unfair_tti)
+
                 entry = lethality[(arch, pattern, bkind, phase)]
                 if kind == "player_hit":
                     entry["hits"] += 1
                     total_hits += 1
                     grp["hits"] += 1
+                    st = int(ev.get("stage", 1))
+                    if st in (1, 2):
+                        by_stage[(difficulty, st)]["hits"] += 1
+                        if int(ev.get("lives_remaining", 1)) <= 0:
+                            by_stage[(difficulty, st)]["deaths"] += 1
                     cause_hits[str(ev.get("cause", "unknown"))] += 1
-                    cx, ry = _bin_xy(float(ev.get("x", 240.0)), float(ev.get("y", 96.0)), cols, rows)
+                    cx, ry = _bin_xy(hx, hy, cols, rows)
                     hm_hits[ry][cx] += 1
+                    if open_zero:
+                        entry["open_zero_hits"] += 1
+                        total_open_zero_hits += 1
+                        grp["open_zero_hits"] += 1
+                    if wall_pinned:
+                        total_wall_pinned_hits += 1
+                        grp["wall_pinned_hits"] += 1
+                    bombs_rem = ev.get("bombs_remaining")
+                    if bombs_rem is None and last_sample is not None:
+                        bombs_rem = last_sample.get("bombs", 0)
+                    if bombs_rem is not None and int(bombs_rem) > 0:
+                        total_hits_with_bomb += 1
                     if is_unfair:
                         entry["unfair_hits"] += 1
                         total_unfair_hits += 1
@@ -265,6 +362,11 @@ def analyze_directory(
         for smp in samples:
             total_samples += 1
             grp["total_samples"] += 1
+            st = int(smp.get("stage", 1))
+            if st in (1, 2):
+                by_stage[(difficulty, st)]["samples"] += 1
+                if smp.get("downtime"):
+                    by_stage[(difficulty, st)]["downtime"] += 1
             if smp.get("downtime"):
                 total_downtime_samples += 1
                 grp["downtime_samples"] += 1
@@ -298,6 +400,7 @@ def analyze_directory(
                 "phase": phase,
                 "hits": hits,
                 "shield_hits": stat["shield_hits"],
+                "open_zero_hits": stat["open_zero_hits"],
                 "unfair_hits": stat["unfair_hits"],
                 "unfair_pct": round((stat["unfair_hits"] / max(1, hits)) * 100.0, 1) if hits else 0.0,
                 "spawn_share_pct": round(spawn_share * 100.0, 1),
@@ -320,6 +423,8 @@ def analyze_directory(
                 "spawns": spawns,
                 "kills": kills,
                 "escapes": escapes,
+                "escapes_top": arch_escapes_top[arch],
+                "escapes_bottom": arch_escapes_bottom[arch],
                 "escape_rate": round(escapes / max(1, spawns), 3),
                 "mean_ttk_s": round(sum(ttks) / len(ttks), 2) if ttks else 0.0,
                 "p90_ttk_s": round(_percentile(ttks, 90.0), 2) if ttks else 0.0,
@@ -336,11 +441,15 @@ def analyze_directory(
                 "profile": prof,
                 "runs": n,
                 "mean_score": round(sum(grp["scores"]) / max(1, n), 1),
+                "median_score": round(_percentile([float(x) for x in grp["scores"]], 50.0), 1),
                 "mean_stage": round(sum(grp["stages"]) / max(1, n), 2),
                 "clear_rate_pct": round((grp["clears"] / max(1, n)) * 100.0, 1),
                 "game_over_rate_pct": round((grp["game_overs"] / max(1, n)) * 100.0, 1),
                 "mean_duration_s": round(sum(grp["durations_s"]) / max(1, n), 1),
                 "hits_per_run": round(grp["hits"] / max(1, n), 2),
+                "open_zero_hits": grp["open_zero_hits"],
+                "wall_pinned_hits": grp["wall_pinned_hits"],
+                "bombs_per_run": round(grp["bombs_used"] / max(1, n), 2),
                 "unfair_hit_pct": round((grp["unfair_hits"] / max(1, grp["hits"])) * 100.0, 1)
                 if grp["hits"]
                 else 0.0,
@@ -354,8 +463,28 @@ def analyze_directory(
             }
         )
 
+    stage_rows: list[dict[str, Any]] = []
+    for (diff, st), sdata in sorted(by_stage.items()):
+        durs = sdata["dur_s"]
+        sds = sdata["score_delta"]
+        stage_rows.append(
+            {
+                "difficulty": diff,
+                "stage": st,
+                "downtime_pct": round((sdata["downtime"] / max(1, sdata["samples"])) * 100.0, 1),
+                "hits": sdata["hits"],
+                "deaths": sdata["deaths"],
+                "mean_dur_s": round(sum(durs) / len(durs), 1) if durs else None,
+                "mean_score_delta": round(sum(sds) / len(sds), 1) if sds else None,
+            }
+        )
+
     # Automated tuning flags
     flags: list[str] = []
+    off_screen_pct = round((off_screen_kills / max(1, total_kills)) * 100.0, 2)
+    wall_pinned_pct = round((total_wall_pinned_hits / max(1, total_hits)) * 100.0, 1) if total_hits else 0.0
+    if off_screen_pct >= 5.0:
+        flags.append(f"OFF_SCREEN_KILLS: {off_screen_kills}/{total_kills} ({off_screen_pct}%) occurred outside the viewport.")
     for row in lethality_rows:
         if row["hits"] >= 2 and row["unfair_pct"] >= 25.0:
             flags.append(
@@ -385,11 +514,17 @@ def analyze_directory(
             f"BULLET_CAP_SATURATION: {bullet_cap_hits} samples reached >={int(cap_warn * 100)}% of MAX_ENEMY_BULLETS ({MAX_ENEMY_BULLETS})."
         )
 
+    boss_ttks = arch_ttk.get("stage_boss", [])
+    mini_ttks = arch_ttk.get("mini_boss", [])
+    avg_replay_kb = round((replay_bytes / len(replay_files) / 1024.0), 1) if replay_files else 0.0
+    avg_tel_kb = round((telemetry_bytes / len(files) / 1024.0), 1)
+
     return {
         "directory": str(directory),
         "run_count": len(runs),
         "thresholds": {
             "unfair_tti_s": unfair_tti,
+            "strict_unfair": strict_unfair,
             "escape_warn": escape_warn,
             "kill_ratio_warn": kill_ratio_warn,
             "cap_warn": cap_warn,
@@ -397,25 +532,56 @@ def analyze_directory(
         "overview": {
             "total_duration_s": round(total_ticks / TICKS_PER_SECOND, 1),
             "total_spawns": total_spawns,
+            "total_kills": total_kills,
+            "off_screen_kills": off_screen_kills,
+            "off_screen_kill_pct": off_screen_pct,
             "total_hits": total_hits,
+            "open_zero_hits": total_open_zero_hits,
+            "wall_pinned_hits": total_wall_pinned_hits,
+            "wall_pinned_hit_pct": wall_pinned_pct,
+            "hits_with_bomb_available": total_hits_with_bomb,
             "total_shield_hits": total_shield_hits,
             "total_unfair_hits": total_unfair_hits,
             "unfair_hit_pct": round((total_unfair_hits / max(1, total_hits)) * 100.0, 1) if total_hits else 0.0,
             "near_misses_per_min": round(total_near_misses / total_minutes, 1),
             "bombs_used": total_bombs,
+            "bombs_per_run": round(total_bombs / max(1, len(runs)), 2),
+            "avg_bomb_kills": round(total_bomb_kills / max(1, total_bombs), 2) if total_bombs else 0.0,
+            "avg_bomb_bullets": round(total_bomb_bullets / max(1, total_bombs), 1) if total_bombs else 0.0,
+            "rolls_used": total_rolls,
+            "extra_lives_earned": total_extra_lives,
             "downtime_pct": downtime_pct,
             "peak_enemies": peak_enemies,
             "peak_enemy_bullets": peak_enemy_bullets,
+            "enemy_cap_drops": enemy_cap_drops,
+            "enemy_bullet_cap_drops": enemy_bullet_cap_drops,
+            "player_bullet_cap_drops": player_bullet_cap_drops,
+            "shield_aura_blocked_damage": shield_aura_blocked,
             "pickup_spawned": total_pickups_spawned,
             "pickup_collected": total_pickups_collected,
             "pickup_collect_pct": round((total_pickups_collected / max(1, total_pickups_spawned)) * 100.0, 1)
             if total_pickups_spawned
             else 0.0,
+            "stage_boss_mean_ttk_s": round(sum(boss_ttks) / len(boss_ttks), 2) if boss_ttks else 0.0,
+            "mini_boss_mean_ttk_s": round(sum(mini_ttks) / len(mini_ttks), 2) if mini_ttks else 0.0,
+            "avg_telemetry_kb": avg_tel_kb,
+            "avg_replay_kb": avg_replay_kb,
             "hits_by_cause": dict(cause_hits),
         },
         "matrix": matrix_rows,
+        "stages": stage_rows,
         "lethality": lethality_rows,
         "enemies": enemy_rows,
+        "weapon_kills": dict(weapon_kills.most_common()),
+        "pickups": {
+            pid: {
+                "spawned": c["spawned"],
+                "collected": c["collected"],
+                "missed": c["missed"],
+                "collect_pct": round((c["collected"] / max(1, c["spawned"])) * 100.0, 1),
+            }
+            for pid, c in sorted(pickup_stats.items())
+        },
         "heatmaps": {
             "player": hm_player,
             "hits": hm_hits,
@@ -429,12 +595,20 @@ def analyze_directory(
 def build_diff(baseline: dict[str, Any], candidate: dict[str, Any]) -> list[dict[str, Any]]:
     metrics = [
         ("total_hits", "Total Player Hits"),
+        ("open_zero_hits", "Openness==0 Hits"),
         ("unfair_hit_pct", "Unfair Hit %"),
+        ("wall_pinned_hit_pct", "Wall-Pinned Hit %"),
+        ("off_screen_kill_pct", "Off-Screen Kill %"),
         ("near_misses_per_min", "Near Misses / Min"),
+        ("bombs_per_run", "Bombs / Run"),
+        ("avg_bomb_kills", "Avg Kills / Bomb"),
         ("downtime_pct", "Downtime %"),
+        ("stage_boss_mean_ttk_s", "Stage Boss Mean TTK (s)"),
         ("peak_enemies", "Peak Enemies"),
         ("peak_enemy_bullets", "Peak Enemy Bullets"),
         ("pickup_collect_pct", "Pickup Collect %"),
+        ("avg_telemetry_kb", "Avg Telemetry Size (KB)"),
+        ("avg_replay_kb", "Avg Replay Size (KB)"),
     ]
     rows: list[dict[str, Any]] = []
     bo = baseline["overview"]
@@ -461,13 +635,23 @@ def format_markdown(report: dict[str, Any], diff_rows: list[dict[str, Any]] | No
         f"- **Directory**: `{report['directory']}`",
         f"- **Runs analyzed**: {report['run_count']}",
         f"- **Total simulated time**: {ov['total_duration_s']} s",
+        f"- **Kills / off-screen kills**: {ov['total_kills']} / {ov['off_screen_kills']} ({ov['off_screen_kill_pct']}%)",
         f"- **Player hits / shield hits**: {ov['total_hits']} / {ov['total_shield_hits']} "
-        f"(unfair: {ov['total_unfair_hits']} = {ov['unfair_hit_pct']}%)",
+        f"(unfair: {ov['total_unfair_hits']} = {ov['unfair_hit_pct']}%, open==0: {ov['open_zero_hits']}, "
+        f"wall-pinned: {ov['wall_pinned_hits']} = {ov['wall_pinned_hit_pct']}%, "
+        f"with bomb avail: {ov['hits_with_bomb_available']})",
         f"- **Near-misses / min**: {ov['near_misses_per_min']}",
         f"- **Downtime**: {ov['downtime_pct']}% | **Peak enemies**: {ov['peak_enemies']}/{MAX_ENEMIES} | "
         f"**Peak enemy bullets**: {ov['peak_enemy_bullets']}/{MAX_ENEMY_BULLETS}",
+        f"- **Cap drops (enemy / e_bullet / p_bullet)**: {ov['enemy_cap_drops']} / "
+        f"{ov['enemy_bullet_cap_drops']} / {ov['player_bullet_cap_drops']}",
+        f"- **Shield aura blocked damage**: {ov['shield_aura_blocked_damage']} | "
+        f"**Extra lives**: {ov['extra_lives_earned']} | **Rolls**: {ov['rolls_used']}",
+        f"- **Bombs used**: {ov['bombs_used']} ({ov['bombs_per_run']}/run, "
+        f"avg {ov['avg_bomb_kills']} kills & {ov['avg_bomb_bullets']} bullets cleared)",
+        f"- **Boss TTK (mean)**: stage boss {ov['stage_boss_mean_ttk_s']}s | mini-boss {ov['mini_boss_mean_ttk_s']}s",
         f"- **Pickups collected**: {ov['pickup_collected']}/{ov['pickup_spawned']} ({ov['pickup_collect_pct']}%)",
-        f"- **Bombs used**: {ov['bombs_used']}",
+        f"- **Avg file size**: telemetry `{ov['avg_telemetry_kb']} KB` | replay `{ov['avg_replay_kb']} KB`",
         "",
     ]
 
@@ -489,15 +673,33 @@ def format_markdown(report: dict[str, Any], diff_rows: list[dict[str, Any]] | No
         [
             "## Difficulty × Profile Matrix",
             "",
-            "| Difficulty | Profile | Runs | Mean Score | Mean Stage | Clear % | Game Over % | Hits/Run | Unfair % | NM/min | Downtime % |",
-            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+            "| Difficulty | Profile | Runs | Mean Score | Median Score | Clear % | Hits/Run | Open==0 | WallPin | Bombs/Run | Unfair % | NM/min | Downtime % |",
+            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
         ]
     )
     for row in report["matrix"]:
         lines.append(
             f"| {row['difficulty']} | {row['profile']} | {row['runs']} | {row['mean_score']} | "
-            f"{row['mean_stage']} | {row['clear_rate_pct']} | {row['game_over_rate_pct']} | "
-            f"{row['hits_per_run']} | {row['unfair_hit_pct']} | {row['near_misses_per_min']} | {row['downtime_pct']} |"
+            f"{row['median_score']} | {row['clear_rate_pct']} | {row['hits_per_run']} | "
+            f"{row['open_zero_hits']} | {row['wall_pinned_hits']} | {row['bombs_per_run']} | "
+            f"{row['unfair_hit_pct']} | {row['near_misses_per_min']} | {row['downtime_pct']} |"
+        )
+    lines.append("")
+
+    lines.extend(
+        [
+            "## Stage Breakdown",
+            "",
+            "| Difficulty | Stage | Downtime % | Hits | Deaths | Mean Dur (s) | Mean Score Delta |",
+            "|---|---:|---:|---:|---:|---:|---:|",
+        ]
+    )
+    for row in report["stages"]:
+        dur_s = f"{row['mean_dur_s']}" if row["mean_dur_s"] is not None else "-"
+        sd_s = f"{row['mean_score_delta']}" if row["mean_score_delta"] is not None else "-"
+        lines.append(
+            f"| {row['difficulty']} | {row['stage']} | {row['downtime_pct']} | {row['hits']} | "
+            f"{row['deaths']} | {dur_s} | {sd_s} |"
         )
     lines.append("")
 
@@ -505,8 +707,8 @@ def format_markdown(report: dict[str, Any], diff_rows: list[dict[str, Any]] | No
         [
             "## Lethality Attribution",
             "",
-            "| Archetype | Pattern | Bullet Kind | Phase | Hits | Shields | Unfair % | Spawn % | Kill % | Kill/Spawn Ratio | Mean Openness | Mean TTI (s) |",
-            "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+            "| Archetype | Pattern | Bullet Kind | Phase | Hits | Shields | Open==0 | Unfair % | Spawn % | Kill % | Kill/Spawn Ratio | Mean Openness | Mean TTI (s) |",
+            "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
         ]
     )
     if report["lethality"]:
@@ -515,27 +717,35 @@ def format_markdown(report: dict[str, Any], diff_rows: list[dict[str, Any]] | No
             tti_str = f"{row['mean_tti']:.3f}" if row["mean_tti"] is not None else "-"
             lines.append(
                 f"| {row['archetype']} | {row['pattern']} | {row['bullet_kind']} | {row['phase']} | "
-                f"{row['hits']} | {row['shield_hits']} | {row['unfair_pct']} | {row['spawn_share_pct']} | "
-                f"{row['kill_share_pct']} | {row['kill_spawn_ratio']} | {open_str} | {tti_str} |"
+                f"{row['hits']} | {row['shield_hits']} | {row['open_zero_hits']} | {row['unfair_pct']} | "
+                f"{row['spawn_share_pct']} | {row['kill_share_pct']} | {row['kill_spawn_ratio']} | {open_str} | {tti_str} |"
             )
     else:
-        lines.append("| (none) | - | - | - | 0 | 0 | 0.0 | - | - | - | - | - |")
+        lines.append("| (none) | - | - | - | 0 | 0 | 0 | 0.0 | - | - | - | - | - |")
     lines.append("")
 
     lines.extend(
         [
             "## Enemy Lifecycle & TTK",
             "",
-            "| Archetype | Spawns | Kills | Escapes | Escape % | Mean TTK (s) | P90 TTK (s) |",
+            "| Archetype | Spawns | Kills | Escapes (Top/Bot) | Escape % | Mean TTK (s) | P90 TTK (s) |",
             "|---|---:|---:|---:|---:|---:|---:|",
         ]
     )
     for row in report["enemies"]:
+        esc_str = f"{row['escapes']} ({row['escapes_top']}/{row['escapes_bottom']})"
         lines.append(
-            f"| {row['archetype']} | {row['spawns']} | {row['kills']} | {row['escapes']} | "
+            f"| {row['archetype']} | {row['spawns']} | {row['kills']} | {esc_str} | "
             f"{row['escape_rate'] * 100:.1f} | {row['mean_ttk_s']} | {row['p90_ttk_s']} |"
         )
     lines.append("")
+
+    if report["weapon_kills"]:
+        lines.extend(["## Weapon Kill Attribution", "", "| Weapon | Kills | Share % |", "|---|---:|---:|"])
+        tot_wk = max(1, sum(report["weapon_kills"].values()))
+        for wname, cnt in report["weapon_kills"].items():
+            lines.append(f"| {wname} | {cnt} | {cnt / tot_wk * 100:.1f} |")
+        lines.append("")
 
     lines.append("## Spatial Heatmaps (6×8 playfield bins)")
     lines.append("")
@@ -568,6 +778,7 @@ def format_csv(report: dict[str, Any]) -> str:
             "phase",
             "hits",
             "shield_hits",
+            "open_zero_hits",
             "unfair_hits",
             "unfair_pct",
             "spawn_share_pct",
@@ -586,6 +797,7 @@ def format_csv(report: dict[str, Any]) -> str:
                 row["phase"],
                 row["hits"],
                 row["shield_hits"],
+                row["open_zero_hits"],
                 row["unfair_hits"],
                 row["unfair_pct"],
                 row["spawn_share_pct"],
@@ -604,7 +816,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--diff", type=str, default="", help="Optional baseline telemetry directory for comparison.")
     parser.add_argument("--format", choices=("markdown", "json", "csv"), default="markdown", help="Report output format.")
     parser.add_argument("--out", type=str, default="", help="Optional output file path (defaults to stdout).")
-    parser.add_argument("--unfair-tti", type=float, default=0.25, help="Unfair time-to-impact threshold in seconds.")
+    parser.add_argument("--unfair-tti", type=float, default=0.25, help="Unfair time-to-impact threshold (v1 fallback).")
+    parser.add_argument("--strict-unfair", action="store_true", help="Only count openness==0 or impact reachability>1.0.")
     parser.add_argument("--escape-warn", type=float, default=0.35, help="Escape rate warning threshold.")
     parser.add_argument("--kill-ratio-warn", type=float, default=2.5, help="Kill-share / spawn-share warning threshold.")
     parser.add_argument("--cap-warn", type=float, default=0.90, help="Cap saturation fraction threshold.")
@@ -613,6 +826,7 @@ def main(argv: list[str] | None = None) -> int:
     report = analyze_directory(
         Path(args.input),
         unfair_tti=args.unfair_tti,
+        strict_unfair=args.strict_unfair,
         escape_warn=args.escape_warn,
         kill_ratio_warn=args.kill_ratio_warn,
         cap_warn=args.cap_warn,
@@ -622,6 +836,7 @@ def main(argv: list[str] | None = None) -> int:
         baseline = analyze_directory(
             Path(args.diff),
             unfair_tti=args.unfair_tti,
+            strict_unfair=args.strict_unfair,
             escape_warn=args.escape_warn,
             kill_ratio_warn=args.kill_ratio_warn,
             cap_warn=args.cap_warn,

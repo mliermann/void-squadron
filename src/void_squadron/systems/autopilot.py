@@ -8,8 +8,15 @@ from collections import deque
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from void_squadron.core.constants import LOGICAL_HEIGHT, LOGICAL_WIDTH, SAFE_MARGIN_BOTTOM, SAFE_MARGIN_X
+from void_squadron.core.constants import (
+    LOGICAL_HEIGHT,
+    LOGICAL_WIDTH,
+    PLAYER_HITBOX_RADIUS,
+    SAFE_MARGIN_BOTTOM,
+    SAFE_MARGIN_X,
+)
 from void_squadron.core.state import GamePhase, GameSimulation
+from void_squadron.core.telemetry import compute_threat_metrics, quantize_input
 from void_squadron.entities import InputFrame
 from void_squadron.systems.collision import distance
 
@@ -101,6 +108,8 @@ def _compute_raw_decision(
         return InputFrame(fire=False), "idle"
 
     p = sim.player
+    threat = compute_threat_metrics(p.x, p.y, sim.projectiles, player_radius=PLAYER_HITBOX_RADIUS)
+    is_high_skill = policy.name in ("expert", "oracle_probe")
     vx = 0.0
     vy = 0.0
     danger_score = 0.0
@@ -143,8 +152,16 @@ def _compute_raw_decision(
             continue
 
         if dist < policy.bomb_distance + b.radius and p.invuln_timer <= 0.0 and p.roll_cooldown <= 0.0:
-            emergency_bomb = True
-            reason = "panic_bomb"
+            if not is_high_skill:
+                emergency_bomb = True
+                reason = "panic_bomb"
+            elif (
+                threat.escape_openness <= 0.17
+                or (threat.reachability >= 0.90 and threat.min_tti is not None and threat.min_tti < 0.22)
+                or dist < 14.0 + b.radius
+            ):
+                emergency_bomb = True
+                reason = "trapped_bomb"
 
         weight = ((policy.threat_radius - eff_dist) / max(1.0, policy.threat_radius)) ** 2 * (
             3.7 if b.is_mine else 3.2
@@ -168,6 +185,13 @@ def _compute_raw_decision(
     if danger_score >= 0.85 and not emergency_bomb:
         reason = f"dodge_{top_threat_pattern}" if top_threat_pattern else "dodge_bullet"
 
+    # 1b. Corridor-aware steering prevents radial repulsion from pinning the ship in corners
+    if (threat.min_tti is not None or danger_score >= 0.85) and threat.escape_openness > 0.0:
+        corridor_dx = threat.open_lane_center_x - p.x
+        corridor_gain = 2.4 if is_high_skill else (1.1 if policy.name == "arcade_player" else 0.0)
+        if corridor_gain > 0.0 and abs(corridor_dx) > 6.0:
+            vx += max(-1.0, min(1.0, corridor_dx / 45.0)) * corridor_gain
+
     # 2. Keep safe distance from enemy hulls
     for e in sim.enemies:
         dist = distance(p.x, p.y, e.x, e.y)
@@ -182,23 +206,30 @@ def _compute_raw_decision(
             if not emergency_bomb and weight > top_threat_weight:
                 reason = f"avoid_{e.archetype_id}"
 
-    # 3. Soft boundary cushion to avoid corner traps
+    # 3. Stronger boundary cushion so high-skill pilots avoid corner traps
     left_space = p.x - SAFE_MARGIN_X
     right_space = (LOGICAL_WIDTH - SAFE_MARGIN_X) - p.x
-    if left_space < 58.0:
-        vx += ((58.0 - left_space) / 58.0) * 2.1
-    if right_space < 58.0:
-        vx -= ((58.0 - right_space) / 58.0) * 2.1
+    wall_pad = 78.0 if is_high_skill else 58.0
+    wall_gain = 2.9 if is_high_skill else 2.1
+    if left_space < wall_pad:
+        vx += ((wall_pad - left_space) / wall_pad) * wall_gain
+    if right_space < wall_pad:
+        vx -= ((wall_pad - right_space) / wall_pad) * wall_gain
 
     bottom_space = p.y - SAFE_MARGIN_BOTTOM
-    if bottom_space < 36.0:
-        vy += ((36.0 - bottom_space) / 36.0) * 1.9
+    if bottom_space < 46.0:
+        vy += ((46.0 - bottom_space) / 46.0) * (2.4 if is_high_skill else 1.9)
     if p.y > _HOME_Y_MAX + 55.0:
         vy -= ((p.y - (_HOME_Y_MAX + 55.0)) / 90.0) * 1.5
 
     # 4. Opportunistic pickup collection when safe
     pursuing_pickup = False
-    if danger_score < (1.65 if policy.name == "novice" else 1.35) and sim.pickups:
+    safe_for_pickup = (
+        danger_score < 1.15 and (threat.min_tti is None or threat.min_tti > 0.55)
+        if is_high_skill
+        else danger_score < (1.65 if policy.name == "novice" else 1.35)
+    )
+    if safe_for_pickup and sim.pickups:
         best = min(sim.pickups, key=lambda item: distance(p.x, p.y, item.x, item.y))
         if best.y < LOGICAL_HEIGHT * 0.72 and best.y > p.y - 40.0:
             dx = best.x - p.x
@@ -282,6 +313,7 @@ class AutopilotAgent:
 
     def next_input(self, sim: GameSimulation) -> InputFrame:
         frame, reason = _compute_raw_decision(sim, self.policy, self._noise_rng, self.noise)
+        frame = quantize_input(frame, steps=16)
         if self.policy.reaction_delay_ticks <= 0:
             self.last_reason = reason
             return frame
@@ -303,4 +335,4 @@ def compute_autoplay_input(
     """Stateless compatibility helper returning a single InputFrame immediately."""
     pol = get_policy(policy) if isinstance(policy, str) else policy
     frame, _ = _compute_raw_decision(sim, pol)
-    return frame
+    return quantize_input(frame, steps=16)

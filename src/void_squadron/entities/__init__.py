@@ -103,6 +103,7 @@ class ProjectileEntity:
     source_phase: int = 0
     spawn_tick: int = 0
     near_missed: bool = False
+    source_weapon: str = ""
 
 
 @dataclass(slots=True)

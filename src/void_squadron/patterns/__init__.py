@@ -32,16 +32,20 @@ def update_enemy_position(enemy: EnemyEntity, dt: float, player_x: float) -> Non
         elif t > 7.5:
             enemy.y += enemy.speed * 0.9 * dt
     elif mv == "escort_hover":
-        if enemy.y > 490.0:
+        if enemy.y > 490.0 and t < 10.5:
             enemy.y -= enemy.speed * dt
+        elif t >= 10.5:
+            enemy.y += enemy.speed * 0.85 * dt
         else:
             enemy.x = enemy.origin_x + math.sin(t * 1.1) * 58.0
     elif mv == "diagonal_sweep":
         enemy.y -= enemy.speed * 0.72 * dt
         enemy.x = enemy.origin_x + math.sin(t * 1.6) * 115.0
     elif mv == "orbit_adaptive":
-        if enemy.y > 510.0:
+        if enemy.y > 510.0 and t < 11.0:
             enemy.y -= enemy.speed * 0.9 * dt
+        elif t >= 11.0:
+            enemy.y += enemy.speed * 0.75 * dt
         else:
             steer = max(-1.0, min(1.0, (player_x - enemy.x) / 140.0))
             enemy.x += (steer * 68.0 + math.cos(t * 2.5) * 48.0) * dt

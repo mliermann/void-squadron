@@ -46,15 +46,8 @@ def _run_single_batch_job(
     elif sim.stage_index > max_stages:
         outcome = "cleared_target"
 
-    rec.finalize(
-        ticks=sim.tick,
-        score=sim.score,
-        stage_reached=min(sim.stage_index, max_stages),
-        outcome=outcome,
-        seed=seed,
-        difficulty=diff_name,
-        content_hash=sim.content.content_hash,
-    )
+    if outcome != "game_over":
+        sim.finalize_recording(outcome)
     return {
         "run_id": run_id,
         "seed": seed,
@@ -230,16 +223,8 @@ def main(argv: list[str] | None = None) -> int:
                 sim.step(inp, FIXED_DT)
             else:
                 sim.step_empty(FIXED_DT)
-        if rec is not None:
-            rec.finalize(
-                ticks=sim.tick,
-                score=sim.score,
-                stage_reached=sim.stage_index,
-                outcome="game_over" if sim.phase == GamePhase.GAME_OVER else "frame_cap",
-                seed=sim.seed,
-                difficulty=sim.difficulty.value,
-                content_hash=sim.content.content_hash,
-            )
+        if rec is not None and sim.phase != GamePhase.GAME_OVER:
+            sim.finalize_recording("frame_cap")
         print(
             f"Headless run complete: ticks={sim.tick} stage={sim.stage_index} "
             f"hash={sim.state_hash()}"

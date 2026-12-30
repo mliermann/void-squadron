@@ -93,6 +93,7 @@ def test_compute_threat_metrics_detects_blocked_lane_and_tti() -> None:
     assert metrics.min_tti is not None and 0.25 <= metrics.min_tti <= 0.35
     assert any(metrics.blocked_lanes)
     assert 0.0 <= metrics.escape_openness < 1.0
+    assert metrics.reachability >= 0.0
 
 
 def test_autopilot_profiles_delay_and_isolated_noise() -> None:
@@ -131,24 +132,20 @@ def test_recorder_disk_roundtrip_and_replay_determinism(tmp_path: Path) -> None:
         inp = agent.next_input(sim)
         rec.set_decision_reason(agent.last_reason)
         sim.step(inp, FIXED_DT)
-    t_path, r_path = rec.finalize(
-        ticks=sim.tick,
-        score=sim.score,
-        stage_reached=sim.stage_index,
-        outcome="game_over" if sim.phase == GamePhase.GAME_OVER else "frame_cap",
-        seed=sim.seed,
-        difficulty=sim.difficulty.value,
-        content_hash=sim.content.content_hash,
-    )
+    sim.finalize_recording("game_over" if sim.phase == GamePhase.GAME_OVER else "frame_cap")
+    t_path, r_path = rec.telemetry_path, rec.replay_path
     assert t_path is not None and t_path.exists()
     assert r_path is not None and r_path.exists()
 
     header, events, samples = load_telemetry(t_path)
-    assert header["schema_version"] == 1
+    assert header["schema_version"] == 2
     assert header["difficulty"] == "arcade"
     assert any(ev["kind"] == "stage_enter" for ev in events)
+    assert any(ev["kind"] == "run_counters" for ev in events)
     assert any(ev["kind"] == "run_summary" for ev in events)
     assert len(samples) >= 15
+    assert "reachability" in samples[0]
+    assert "wall_clamped" in samples[0]
 
     bundle = load_replay(r_path)
     assert bundle.metadata["content_hash"] == sim.content.content_hash

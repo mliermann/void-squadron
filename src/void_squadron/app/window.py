@@ -262,18 +262,10 @@ class VoidSquadronWindow(arcade.Window):
     def _finalize_recorder(self, outcome: str) -> None:
         if self._recorder is None:
             return
-        rec = self._recorder
         self._recorder = None
-        rec.finalize(
-            ticks=self.sim.tick,
-            score=self.sim.score,
-            stage_reached=self.sim.stage_index,
-            outcome=outcome,
-            seed=self.sim.seed,
-            difficulty=self.sim.difficulty.value,
-            content_hash=self.sim.content.content_hash,
-        )
-        self.sim.recorder = None
+        if self.sim.recorder is not None:
+            self.sim.finalize_recording(outcome)
+            self.sim.recorder = None
 
     def _start_replay(self, path: Path) -> None:
         self._finalize_recorder("aborted_for_replay")
