@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { AssetsSection } from './components/AssetsSection';
+import { DocViewerSection } from './components/DocViewerSection';
 import { FlyerView } from './components/FlyerView';
 import { OverviewSection } from './components/OverviewSection';
 import { PlayerManualView } from './components/PlayerManualView';
 import { RoadmapSection } from './components/RoadmapSection';
 import { SystemsSection } from './components/SystemsSection';
 
-type ViewKey = 'overview' | 'systems' | 'assets' | 'manual' | 'flyer' | 'roadmap';
+type ViewKey = 'overview' | 'systems' | 'assets' | 'manual' | 'flyer' | 'roadmap' | 'docs';
 
 const NAV_ITEMS: { key: ViewKey; label: string }[] = [
   { key: 'overview', label: 'Overview' },
@@ -15,6 +16,7 @@ const NAV_ITEMS: { key: ViewKey; label: string }[] = [
   { key: 'manual', label: 'Manual' },
   { key: 'flyer', label: 'Game Flyer' },
   { key: 'roadmap', label: 'Roadmap' },
+  { key: 'docs', label: 'Docs Viewer' },
 ];
 
 export default function App() {
@@ -101,6 +103,7 @@ export default function App() {
         {view === 'manual' && <PlayerManualView />}
         {view === 'flyer' && <FlyerView />}
         {view === 'roadmap' && <RoadmapSection />}
+        {view === 'docs' && <DocViewerSection />}
       </main>
 
       <footer className="border-t border-slate-800 py-8 px-6">

@@ -15,7 +15,7 @@ import {
 interface OverviewSectionProps {
   onOpenManual: () => void;
   onOpenFlyer: () => void;
-  onSelectTab: (tab: 'systems' | 'assets' | 'roadmap') => void;
+  onSelectTab: (tab: 'systems' | 'assets' | 'roadmap' | 'docs') => void;
 }
 
 export function OverviewSection({ onOpenManual, onOpenFlyer, onSelectTab }: OverviewSectionProps) {
@@ -57,6 +57,13 @@ export function OverviewSection({ onOpenManual, onOpenFlyer, onSelectTab }: Over
               className="px-5 py-2.5 text-sm font-semibold bg-cyan-700 text-slate-50 rounded-md hover:bg-cyan-600 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               View Game Flyer
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectTab('docs')}
+              className="px-5 py-2.5 text-sm font-semibold bg-indigo-600 text-slate-50 rounded-md hover:bg-indigo-500 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Docs Viewer
             </button>
             <button
               type="button"
