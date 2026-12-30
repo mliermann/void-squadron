@@ -876,6 +876,7 @@ class VoidSquadronWindow(arcade.Window):
                 arcade.draw_texture_rect(
                     etex,
                     arcade.XYWH(ex, ey, w, h),
+                    angle=180.0,
                     pixelated=True,
                 )
             else:
