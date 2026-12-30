@@ -53,7 +53,12 @@ from void_squadron.entities import (
     PlayerState,
     ProjectileEntity,
 )
-from void_squadron.generation.background import BackgroundDirector
+from void_squadron.generation.background import (
+    ASTEROID_SPEED_MULT,
+    ASTEROID_VISIBLE_BASE_PX,
+    CHUNK_HEIGHT,
+    BackgroundDirector,
+)
 from void_squadron.generation.stage_director import (
     SPAWN_DIFFICULTY_PROFILES,
     SpawnEvent,
@@ -382,7 +387,13 @@ class GameSimulation:
 
         self.tick += 1
         self.screen_shake = max(0.0, self.screen_shake - dt * 18.0)
-        self.background.update(dt)
+
+        warp_factor = 1.0
+        if self.phase == GamePhase.STAGE_CLEAR:
+            clear_prog = max(0.0, min(1.0, 1.0 - (self.stage_clear_timer / 4.0)))
+            warp_factor = 1.0 + math.sin(clear_prog * math.pi) * 5.67
+
+        self.background.update(dt, player_x=self.player.x, warp_factor=warp_factor)
 
         if self.recorder is not None:
             self.recorder.record_input(inp)
@@ -987,6 +998,42 @@ class GameSimulation:
                     bullet_kind="",
                     bullet_age=max(0, self.tick - e.spawn_tick),
                 )
+
+        self._check_asteroid_glances()
+
+    def _check_asteroid_glances(self) -> None:
+        player_bullets = [b for b in self.projectiles if b.from_player]
+        if not player_bullets:
+            return
+        asteroid_chunks = self.background.chunks_for_layer(
+            ASTEROID_SPEED_MULT, margin_bottom=24.0, margin_top=24.0
+        )
+        layer_scroll = self.background.scroll_y * ASTEROID_SPEED_MULT
+        for chunk in asteroid_chunks:
+            chunk_base_y = chunk.chunk_index * CHUNK_HEIGHT
+            for p_idx, prop in enumerate(chunk.props):
+                if prop.kind != "asteroid":
+                    continue
+                screen_y = chunk_base_y + prop.y - layer_scroll
+                if screen_y < -30.0 or screen_y > LOGICAL_HEIGHT + 30.0:
+                    continue
+                screen_x = self.background.parallax_x_for_layer(prop.x, ASTEROID_SPEED_MULT)
+                rock_radius = (ASTEROID_VISIBLE_BASE_PX * 0.5) * prop.scale
+                prop_key = chunk.chunk_index * 1000 + p_idx
+                for b in player_bullets:
+                    if prop_key in b.glanced_asteroids:
+                        continue
+                    if distance(b.x, b.y, screen_x, screen_y) <= rock_radius + b.radius:
+                        b.glanced_asteroids.add(prop_key)
+                        self.events.emit(
+                            GameEvent(
+                                EventKind.ASTEROID_GLANCE,
+                                self.tick,
+                                b.x,
+                                b.y,
+                                tag="asteroid",
+                            )
+                        )
 
     def _apply_enemy_mitigation(self, enemy: EnemyEntity, raw_dmg: int) -> int:
         dmg = raw_dmg

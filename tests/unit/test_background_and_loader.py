@@ -212,3 +212,86 @@ def test_loader_validation_rejects_invalid_content(tmp_path: Path) -> None:
     (one_biome / "biomes.json").write_text(json.dumps(b), encoding="utf-8")
     with pytest.raises(ContentValidationError):
         load_content(one_biome)
+
+
+def test_horizontal_parallax_and_warp_acceleration() -> None:
+    content = load_content()
+    streams = SeededStreams.from_seed(42)
+    bg = BackgroundDirector(streams, content.biomes[0])
+
+    # Default player centered: offset should be 0.0
+    assert bg.player_offset_x == 0.0
+    assert bg.parallax_x_for_layer(240.0, 0.5) == 240.0
+
+    # Move player to x=100 (left of 240 center: -140 px offset)
+    bg.update(1.0, scroll_speed=72.0, player_x=100.0, warp_factor=3.5)
+    assert bg.warp_factor == 3.5
+    assert bg.current_scroll_speed == 72.0 * 3.5
+    assert bg.player_offset_x < -50.0  # smoothly blending toward -140
+
+    # Layer with higher speed mult has greater horizontal parallax displacement
+    shifted_fast = bg.parallax_x_for_layer(200.0, speed_mult=0.8)
+    shifted_slow = bg.parallax_x_for_layer(200.0, speed_mult=0.2)
+    assert abs(shifted_fast - 200.0) > abs(shifted_slow - 200.0)
+
+
+def test_asteroid_glance_event_emission() -> None:
+    from void_squadron.core.state import GameSimulation
+    from void_squadron.entities import InputFrame, ProjectileEntity
+    from void_squadron.generation.background import ASTEROID_SPEED_MULT, CHUNK_HEIGHT
+
+    sim = GameSimulation(seed=123)
+    sim.start_run()
+
+    # Find a foreground asteroid across chunks
+    asteroid_found = None
+    for idx in range(15):
+        chunk = sim.background.get_chunk(idx)
+        for p_idx, prop in enumerate(chunk.props):
+            if prop.kind == "asteroid":
+                asteroid_found = (chunk.chunk_index, p_idx, prop)
+                break
+        if asteroid_found:
+            break
+
+    assert asteroid_found is not None, "Deterministic asteroid chunk must be found"
+    c_idx, p_idx, prop = asteroid_found
+    sim.background.scroll_y = (c_idx * CHUNK_HEIGHT) / ASTEROID_SPEED_MULT
+    screen_y = (c_idx * CHUNK_HEIGHT) + prop.y - (sim.background.scroll_y * ASTEROID_SPEED_MULT)
+    screen_x = sim.background.parallax_x_for_layer(prop.x, ASTEROID_SPEED_MULT)
+
+    # Place a player bullet right at asteroid center
+    bullet = ProjectileEntity(
+        x=screen_x,
+        y=screen_y,
+        prev_x=screen_x,
+        prev_y=screen_y - 10.0,
+        vx=0.0,
+        vy=400.0,
+        radius=4.0,
+        damage=10,
+        from_player=True,
+    )
+    sim.projectiles.append(bullet)
+
+    # Step simulation: bullet should survive and trigger ASTEROID_GLANCE
+    sim.step(InputFrame(fire=False), dt=0.016)
+    assert bullet in sim.projectiles, "Bullet must not be consumed by asteroid"
+    events = sim.events.drain()
+    glances = [e for e in events if e.kind == EventKind.ASTEROID_GLANCE]
+    assert len(glances) == 1
+    assert glances[0].tag == "asteroid"
+
+
+def test_background_renderer_initialization() -> None:
+    from void_squadron.rendering import BackgroundRenderer
+    from void_squadron.rendering.background_view import _hex_to_rgb
+
+    assert _hex_to_rgb("#ff00ff", (0, 0, 0)) == (255, 0, 255)
+    assert _hex_to_rgb("invalid", (1, 2, 3)) == (1, 2, 3)
+
+    renderer = BackgroundRenderer()
+    assert renderer.ctx is None
+    assert renderer.textures == {}
+    renderer.set_textures({"test": None})  # type: ignore[dict-item]
+    assert "test" in renderer.textures

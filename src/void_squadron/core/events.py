@@ -27,6 +27,7 @@ class EventKind(str, Enum):
     GAME_OVER = "game_over"
     MINE_IMPLODED = "mine_imploded"
     MINE_EXPLODED = "mine_exploded"
+    ASTEROID_GLANCE = "asteroid_glance"
 
 
 @dataclass(frozen=True, slots=True)

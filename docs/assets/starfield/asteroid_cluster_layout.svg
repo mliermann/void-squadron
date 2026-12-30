@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" width="100%" height="100%">
+  <defs>
+    <radialGradient id="asteroidCore" cx="40%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#a16207"/>
+      <stop offset="60%" stop-color="#713f12"/>
+      <stop offset="100%" stop-color="#291805"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="960" height="440" fill="#070f21"/>
+  <rect width="960" height="440" fill="none" stroke="#1e293b" stroke-width="2"/>
+
+  <!-- Header -->
+  <text x="40" y="44" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="700" fill="#f8fafc">ASTEROID CLUSTERS // 2–4 ROCK SEPARATION &amp; BOUNDED SCALING</text>
+  <text x="40" y="68" font-family="ui-monospace, monospace" font-size="11" fill="#94a3b8">Procedural Multi-Rock Clusters from Base Sprite · Minimum Separation Relaxation · Max Rock Size Capped at Small Planet</text>
+
+  <!-- Left: Spatial Layout Diagram -->
+  <g transform="translate(60, 95)">
+    <rect width="430" height="305" fill="#0b1329" stroke="#1e293b" rx="6"/>
+    <text x="20" y="28" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#f59e0b">CLUSTER SPATIAL DISPERSAL (2–4 ROCKS)</text>
+
+    <!-- Cluster coordinate plane -->
+    <g transform="translate(215, 150)">
+      <!-- Dispersion circle -->
+      <circle cx="0" cy="0" r="82" fill="none" stroke="#334155" stroke-dasharray="3,4"/>
+      <!-- Cluster center -->
+      <circle cx="0" cy="0" r="3" fill="#f59e0b"/>
+      <text x="8" y="4" font-family="ui-monospace, monospace" font-size="9" fill="#f59e0b">Centroid (cx, cy)</text>
+
+      <!-- Rock 1 (Lead Anchor - Scale 1.20, visible ~46 px) -->
+      <g transform="translate(-18, -14)">
+        <polygon points="-20,-16 16,-22 24,8 10,22 -18,16" fill="url(#asteroidCore)" stroke="#ca8a04" stroke-width="1.5"/>
+        <!-- Crater detail -->
+        <circle cx="-2" cy="-4" r="5" fill="#451a03" opacity="0.6"/>
+        <text x="-32" y="-24" font-family="ui-monospace, monospace" font-size="9" fill="#fde047">Rock 1: ~46 px (Max Cap)</text>
+      </g>
+
+      <!-- Rock 2 (Scale 0.85, visible ~32 px) -->
+      <g transform="translate(62, -28)">
+        <polygon points="-12,-10 14,-14 16,10 0,16 -14,8" fill="url(#asteroidCore)" stroke="#ca8a04" stroke-width="1.2"/>
+        <text x="20" y="-8" font-family="ui-monospace, monospace" font-size="9" fill="#fde047">Rock 2: ~32 px</text>
+      </g>
+
+      <!-- Rock 3 (Scale 0.58, visible ~22 px) -->
+      <g transform="translate(24, 52)">
+        <polygon points="-8,-8 10,-10 12,8 -2,12 -10,6" fill="url(#asteroidCore)" stroke="#ca8a04" stroke-width="1"/>
+        <text x="16" y="16" font-family="ui-monospace, monospace" font-size="9" fill="#fde047">Rock 3: ~22 px (Min)</text>
+      </g>
+
+      <!-- Separation vectors -->
+      <line x1="-18" y1="-14" x2="62" y2="-28" stroke="#38bdf8" stroke-width="1" stroke-dasharray="2,2"/>
+      <text x="18" y="-28" font-family="ui-monospace, monospace" font-size="8" fill="#38bdf8">min_sep > r1 + r2 + 10px</text>
+    </g>
+
+    <text x="20" y="285" font-family="system-ui, sans-serif" font-size="10" fill="#94a3b8">
+      Relaxation nudge pushes rocks apart if distance &lt; min_sep
+    </text>
+  </g>
+
+  <!-- Right: Size Bands & Sprite Constraints -->
+  <g transform="translate(520, 95)">
+    <rect width="380" height="305" fill="#0b1329" stroke="#1e293b" rx="6"/>
+    <text x="20" y="28" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#38bdf8">DIMENSION &amp; ROTATION CONSTRAINTS</text>
+
+    <g transform="translate(20, 48)">
+      <rect width="340" height="235" fill="#040711" stroke="#1e293b" rx="4"/>
+      <text x="14" y="24" font-family="ui-monospace, monospace" font-size="10" font-weight="700" fill="#f59e0b"># Base Sprite &amp; Scaling Parameters</text>
+      <text x="14" y="44" font-family="ui-monospace, monospace" font-size="9" fill="#94a3b8">ASTEROID_VISIBLE_BASE_PX = 38.0 px</text>
+      <text x="14" y="62" font-family="ui-monospace, monospace" font-size="9" fill="#94a3b8">MIN_ASTEROID_SCALE = 0.52  # ~19.8 px visible</text>
+      <text x="14" y="80" font-family="ui-monospace, monospace" font-size="9" fill="#10b981">MAX_ASTEROID_SCALE = 1.26  # ~47.9 px visible</text>
+      <text x="14" y="104" font-family="ui-monospace, monospace" font-size="9" fill="#38bdf8"># Hard Cap Rule:</text>
+      <text x="14" y="122" font-family="ui-monospace, monospace" font-size="9" fill="#94a3b8">Largest asteroid (48 px) == Small planet (48 px)</text>
+      <text x="14" y="140" font-family="ui-monospace, monospace" font-size="9" fill="#94a3b8">No asteroid exceeds player ship width (48 px)!</text>
+      <text x="14" y="166" font-family="ui-monospace, monospace" font-size="10" font-weight="700" fill="#f59e0b"># Continuous Dynamic Tumble</text>
+      <text x="14" y="186" font-family="ui-monospace, monospace" font-size="9" fill="#94a3b8">rotation = uniform(0.0, 360.0) deg</text>
+      <text x="14" y="204" font-family="ui-monospace, monospace" font-size="9" fill="#94a3b8">spin_speed = ±(6.0 to 28.0) deg/s</text>
+      <text x="14" y="222" font-family="ui-monospace, monospace" font-size="9" fill="#38bdf8">angle = (prop.rotation + spin*t) % 360.0</text>
+    </g>
+  </g>
+</svg>

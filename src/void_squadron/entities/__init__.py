@@ -111,6 +111,7 @@ class ProjectileEntity:
     mine_state: str = "armed"
     mine_timer: float = 0.0
     mine_chain_depth: int = 0
+    glanced_asteroids: set[int] = field(default_factory=set)
 
 
 @dataclass(slots=True)

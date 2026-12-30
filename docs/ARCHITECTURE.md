@@ -1,26 +1,46 @@
 # Void Squadron Architecture
 
-## Module Separation
+Void Squadron is built with a strictly decoupled architecture separating **deterministic headless simulation logic** from **graphical Arcade rendering** and **procedural asset generation**.
 
-- `core/` — Constants, fixed-step `GameSimulation`, `EventQueue`, validated JSON loader, pure-stdlib `telemetry.py` (`TelemetryRecorder`, `ReplayBundle`, `compute_threat_metrics`, bit-exact RLE input encoding), and four labelled deterministic RNG streams (`encounters`, `drops`, `background`, `audio`). Zero `arcade.Window` imports.
-- `entities/` — Typed dataclasses (`InputFrame`, `PlayerState`, `EnemyEntity` with `spawn_tick`/`damage_taken`, `BossComponent`, `ProjectileEntity` with `source_entity_id`/`source_archetype`/`source_pattern`/`source_phase`/`spawn_tick`/`near_missed`, `PickupEntity`).
-- `patterns/` — Declarative enemy movement primitives and safe-corridor projectile emitters propagating causal provenance onto emitted projectiles.
-- `systems/` — Swept segment-circle collision detection, data-driven weapon firing / pity-timer drop tables, and `AutopilotAgent` parameterized skill profiles (`novice`, `arcade_player`, `expert`, `oracle_probe`) with reaction-delay buffering and isolated optional noise RNG.
-- `generation/` — Seeded `StageDirector` (INTRO -> ACT I -> ACT II -> MINI-BOSS -> RECOVERY -> ACT III -> BOSS) with `Casual` / `Arcade` / `Veteran` difficulty scaling and continuous chunk-based `BackgroundDirector` (multi-variant planets, rotating shrunk asteroids, sparse nebulae).
-- `audio/` — Deterministic NumPy 44.1 kHz 16-bit PCM WAV SFX synthesizer and constrained space-synth music stem generator with seamless bar crossfades.
-- `persistence/` — Versioned atomic JSON writes with `.bak` backups under `platformdirs` app data paths.
-- `app/` — Arcade 3.3.3 resizable window, integer-friendly scaling, sci-fi pixel HUD with icon gauges, live muted attract mode & explicit auto-play, keyboard/gamepad/mouse adapters, `--replay` playback with checkpoint verification, and toggleable `F3` danger-lane/threat debug overlay.
-- `tools/` — Content validator (`validate_content.py`) and pure-stdlib balance telemetry analyzer / diff reporter (`analyze_runs.py`).
+## Architectural Overview
+
+```mermaid
+graph TD
+    A[Input / Autopilot / Replay] --> B[GameSimulation (Fixed 60 Hz Step)]
+    B --> C[StageDirector & Content Bundle]
+    B --> D[BackgroundDirector & Parallax]
+    B --> E[EntityManager & Collision Systems]
+    B --> F[EventQueue & TelemetryRecorder]
+    
+    subgraph Rendering & Presentation Layer
+        G[VoidSquadronWindow (Arcade 3.3.3)] --> H[BackgroundRenderer (Background View)]
+        G --> I[Entity Sprites & Particle FX]
+        G --> J[Sci-Fi Pixel HUD & Debug Overlay]
+    end
+
+    B -->|State & Events| G
+    D -->|Chunks & Parallax Offset| H
+```
+
+---
+
+## Module Breakdown
+
+- **`core/`** — Constants, fixed-step `GameSimulation` state machine, `EventQueue`, validated JSON loader, pure-stdlib telemetry (`TelemetryRecorder`, `ReplayBundle`, `compute_threat_metrics`), and four labelled deterministic RNG streams (`encounters`, `drops`, `background`, `audio`). Zero `arcade.Window` dependencies.
+- **`entities/`** — Typed dataclasses (`InputFrame`, `PlayerState`, `EnemyEntity`, `BossComponent`, `ProjectileEntity` with causal provenance and glance tracking, `PickupEntity`).
+- **`patterns/`** — Declarative enemy movement primitives and safe-corridor projectile emitters propagating causal provenance onto emitted projectiles.
+- **`systems/`** — Swept segment-circle collision detection, data-driven weapon firing / pity-timer drop tables, and `AutopilotAgent` parameterized skill profiles (`novice`, `arcade_player`, `expert`, `oracle_probe`).
+- **`generation/`** — Seeded `StageDirector` stage schedules with difficulty scaling and continuous chunk-based `BackgroundDirector` managing multi-variant planets, orbiting moons, galaxy/nebula patches, and asteroid clusters.
+- **`rendering/`** — Dedicated `BackgroundRenderer` managing chunked 4-pass celestial rendering (nebulae/galaxies, multi-speed stars with hyperjump warp streaking, dynamically lit planets with axial rotation and moon depths, and rotating asteroid clusters).
+- **`audio/`** — Deterministic NumPy 44.1 kHz 16-bit PCM WAV SFX synthesizer and constrained space-synth music stem generator with seamless bar crossfades.
+- **`persistence/`** — Versioned atomic JSON writes with `.bak` backups under `platformdirs` app data paths.
+- **`app/`** — Arcade 3.3.3 resizable window, uniform letterboxing, sci-fi pixel HUD with icon gauges, live attract mode & auto-play, keyboard/gamepad/mouse adapters, `--replay` playback with checkpoint verification, and toggleable `F3` danger-lane/threat debug overlay.
+- **`tools/`** — Content validator (`validate_content.py`) and pure-stdlib balance telemetry analyzer / diff reporter (`analyze_runs.py`).
+
+---
 
 ## Determinism, Telemetry & Budgets
 
-Every tick advances at `dt = 1/60` with catch-up capped at 5 steps. Hard caps keep dense screens fair and fast: `<= 250` enemy bullets, `<= 160` player bullets, `<= 80` enemies, `<= 400` cosmetic particles, and `>= 0.6s` minimum telegraph warning lead time.
+Every simulation step advances at fixed `dt = 1/60` with catch-up capped at 5 steps. Hard caps keep dense screens fair and responsive: `<= 250` enemy bullets, `<= 160` player bullets, `<= 80` enemies, and `<= 400` cosmetic particles.
 
-When a `TelemetryRecorder` is attached (headless `--batch`, `--headless --record`, or graphical `--record`), `GameSimulation` writes an unbounded gzipped JSONL event & periodic sample stream (`.telemetry.jsonl.gz`, default 6 Hz / every 10 ticks) alongside a bit-exact RLE input replay bundle (`.replay.json.gz`) containing periodic `state_hash()` checkpoints and the `ContentBundle.content_hash`. Recording has zero overhead when `recorder is None`.
-
-### Telemetry Threat Metrics
-`compute_threat_metrics(...)` is shared between periodic telemetry sampling, hit attribution, and the live `F3` graphical overlay:
-- Nearby enemy bullet counts (`b60`, `b120` radii)
-- Horizontal escape-corridor openness across 12 lanes at `player.y` (0.40s lookahead)
-- Shortest predicted `min_tti`
-- Note: `tools/analyze_runs.py` evaluates unfair `min_tti` against the **preceding** telemetry sample so a colliding bullet's self-impact `0.000s` value does not misclassify dodgeable hits as unfair.
+When a `TelemetryRecorder` is attached, `GameSimulation` records gzipped JSONL event streams and periodic samples alongside RLE input replay bundles (`.replay.json.gz`) containing periodic `state_hash()` checkpoints and `ContentBundle.content_hash`.

@@ -160,6 +160,9 @@ class BackgroundDirector:
         self.biome = biome
         self.scroll_y: float = 0.0
         self.transition_progress: float = 1.0
+        self.player_offset_x: float = 0.0
+        self.warp_factor: float = 1.0
+        self.current_scroll_speed: float = 72.0
         self._cache: dict[int, BackgroundChunk] = {}
 
     def set_biome(self, biome: BiomeDef) -> None:
@@ -167,8 +170,19 @@ class BackgroundDirector:
         self.transition_progress = 0.0
         self._cache.clear()
 
-    def update(self, dt: float, scroll_speed: float = 72.0) -> None:
-        self.scroll_y += scroll_speed * dt
+    def update(
+        self,
+        dt: float,
+        scroll_speed: float = 72.0,
+        player_x: float | None = None,
+        warp_factor: float = 1.0,
+    ) -> None:
+        self.warp_factor = max(1.0, warp_factor)
+        self.current_scroll_speed = scroll_speed * self.warp_factor
+        self.scroll_y += self.current_scroll_speed * dt
+        if player_x is not None:
+            target_offset = player_x - LOGICAL_WIDTH * 0.5
+            self.player_offset_x += (target_offset - self.player_offset_x) * min(1.0, dt * 10.0)
         if self.transition_progress < 1.0:
             self.transition_progress = min(1.0, self.transition_progress + dt / 6.0)
         # Keep cached chunks alive until they clear the bottom on the slowest parallax layer
@@ -177,6 +191,12 @@ class BackgroundDirector:
         for k in list(self._cache.keys()):
             if k < min_chunk:
                 del self._cache[k]
+
+    def parallax_x_for_layer(
+        self, base_x: float, speed_mult: float, coupling: float = 0.08
+    ) -> float:
+        """Calculate horizontally shifted position based on player velocity/displacement."""
+        return base_x - self.player_offset_x * speed_mult * coupling
 
     def chunks_for_layer(
         self,

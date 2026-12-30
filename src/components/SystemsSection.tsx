@@ -249,9 +249,14 @@ export function SystemsSection() {
               </div>
             ))}
           </div>
-          <div className="bg-[#111827] border border-slate-800 rounded-lg px-5 py-3.5 text-xs text-slate-400">
-            <span className="font-semibold text-slate-200">Procedural Starfield Backdrop:</span>{' '}
-            Every biome generates procedural terrestrial &amp; giant planets (48–144 px, 72 px median) with 0–2 scaled orbiting moons, four distinct nebula &amp; galaxy morphologies, and 2–4 rock asteroid clusters (capped at small-planet size).
+          <div className="bg-[#111827] border border-slate-800 rounded-lg px-5 py-3.5 text-xs text-slate-400 space-y-1">
+            <div>
+              <span className="font-semibold text-slate-200">Decoupled BackgroundRenderer Architecture:</span>{' '}
+              4-pass celestial compositor with horizontal parallax camera coupling, real-time planetary axial rotation, stage-clear hyperjump warp star streaking (72→480 px/s), and cosmic hazard ricochet sparks when player fire flies over foreground asteroid clusters.
+            </div>
+            <div className="text-slate-500 font-mono text-[11px]">
+              Full technical breakdown, mathematical formulas, and SVG schematics documented in <span className="text-cyan-400">docs/STAGE_GENERATION.md</span>.
+            </div>
           </div>
         </div>
       )}

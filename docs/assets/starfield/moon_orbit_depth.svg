@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" width="100%" height="100%">
+  <defs>
+    <radialGradient id="planetGrad" cx="35%" cy="30%" r="65%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="45%" stop-color="#1e40af"/>
+      <stop offset="85%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="960" height="440" fill="#070f21"/>
+  <rect width="960" height="440" fill="none" stroke="#1e293b" stroke-width="2"/>
+
+  <!-- Header -->
+  <text x="40" y="44" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="700" fill="#f8fafc">ORBITING MOONS // DEPTH-SORTED OCCLUSION &amp; PROPORTIONAL SCALING</text>
+  <text x="40" y="68" font-family="ui-monospace, monospace" font-size="11" fill="#94a3b8">Keplerian Orbital Radius (1.52× to 2.85×) · Scaled Diameters (11–40 px) · Pre/Post Planet Pass Ordering</text>
+
+  <!-- Left: Orbital Plane Geometry -->
+  <g transform="translate(60, 95)">
+    <rect width="420" height="305" fill="#0b1329" stroke="#1e293b" rx="6"/>
+    <text x="20" y="28" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#38bdf8">ORBITAL PLANE &amp; Z-DEPTH SORTING</text>
+
+    <!-- Planet & Orbit Geometry -->
+    <g transform="translate(210, 150)">
+      <!-- Outer Orbit 2 -->
+      <ellipse cx="0" cy="0" rx="145" ry="48" fill="none" stroke="#475569" stroke-width="1.2" stroke-dasharray="3,4" transform="rotate(-15)"/>
+      <!-- Inner Orbit 1 -->
+      <ellipse cx="0" cy="0" rx="98" ry="32" fill="none" stroke="#38bdf8" stroke-width="1.2" stroke-dasharray="3,4" transform="rotate(-15)"/>
+
+      <!-- Moon 2 in Back Arc (depth > 0 -> Drawn BEFORE Planet) -->
+      <g transform="translate(-85, -28)">
+        <circle cx="0" cy="0" r="9" fill="#d6b98c" stroke="#92400e" stroke-width="1"/>
+        <path d="M 2 -9 A 9 9 0 0 1 2 9 A 7 9 0 0 0 2 -9 Z" fill="#0f172a" opacity="0.6"/>
+        <text x="-12" y="-14" font-family="ui-monospace, monospace" font-size="9" fill="#fef08a">Moon 2 (Back)</text>
+      </g>
+
+      <!-- Central Planet -->
+      <circle cx="0" cy="0" r="48" fill="url(#planetGrad)"/>
+      <circle cx="0" cy="0" r="48" fill="none" stroke="#7dd3fc" stroke-width="1.5" opacity="0.75"/>
+      <text x="0" y="4" font-family="system-ui, sans-serif" font-size="10" font-weight="700" fill="#f8fafc" text-anchor="middle">Planet Disc</text>
+      <text x="0" y="18" font-family="ui-monospace, monospace" font-size="8" fill="#94a3b8" text-anchor="middle">48–144 px</text>
+
+      <!-- Moon 1 in Front Arc (depth < 0 -> Drawn AFTER Planet) -->
+      <g transform="translate(68, 18)">
+        <circle cx="0" cy="0" r="14" fill="#cbd5e1" stroke="#94a3b8" stroke-width="1"/>
+        <path d="M 4 -14 A 14 14 0 0 1 4 14 A 11 14 0 0 0 4 -14 Z" fill="#0f172a" opacity="0.55"/>
+        <text x="16" y="4" font-family="ui-monospace, monospace" font-size="9" font-weight="700" fill="#10b981">Moon 1 (Front)</text>
+      </g>
+    </g>
+
+    <!-- Footnote -->
+    <text x="20" y="285" font-family="system-ui, sans-serif" font-size="10" fill="#94a3b8">
+      Pass 3a: Back Moons → Pass 3b: Planet Globe → Pass 3c: Front Moons
+    </text>
+  </g>
+
+  <!-- Right: Code & Physics Parameters -->
+  <g transform="translate(510, 95)">
+    <rect width="390" height="305" fill="#0b1329" stroke="#1e293b" rx="6"/>
+    <text x="20" y="28" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#f59e0b">MATHEMATICAL CONSTRAINTS</text>
+
+    <g transform="translate(20, 48)">
+      <rect width="350" height="235" fill="#040711" stroke="#1e293b" rx="4"/>
+      <text x="14" y="24" font-family="ui-monospace, monospace" font-size="10" font-weight="700" fill="#38bdf8"># Moon Sizing &amp; Orbital Scaling</text>
+      <text x="14" y="44" font-family="ui-monospace, monospace" font-size="9" fill="#94a3b8">planet_rad = 48.0 * prop.scale  # [24 .. 72] px</text>
+      <text x="14" y="62" font-family="ui-monospace, monospace" font-size="9" fill="#94a3b8">m_rad = max(5.5, min(20.0, planet_rad * moon.scale))</text>
+      <text x="14" y="80" font-family="ui-monospace, monospace" font-size="9" fill="#10b981"># Strict Range: 11 px min to 40 px max diameter</text>
+      <text x="14" y="104" font-family="ui-monospace, monospace" font-size="9" fill="#94a3b8">dist = planet_rad * moon.distance_mult</text>
+      <text x="14" y="122" font-family="ui-monospace, monospace" font-size="9" fill="#94a3b8"># Moon 1: 1.52× to 2.05× radius (clears atmosphere)</text>
+      <text x="14" y="140" font-family="ui-monospace, monospace" font-size="9" fill="#94a3b8"># Moon 2: 2.18× to 2.85× radius (wide outer orbit)</text>
+      <text x="14" y="158" font-family="ui-monospace, monospace" font-size="9" fill="#f59e0b"># Ringed Gas Giant: min 1.95× / 2.55× (clears rings)</text>
+      <text x="14" y="182" font-family="ui-monospace, monospace" font-size="9" fill="#38bdf8">depth = sin(orbit_rad) * sin(tilt_rad)</text>
+      <text x="14" y="200" font-family="ui-monospace, monospace" font-size="9" fill="#94a3b8">if depth &gt; 0.0:  draw_before_planet(moon)</text>
+      <text x="14" y="218" font-family="ui-monospace, monospace" font-size="9" fill="#94a3b8">if depth &lt;= 0.0: draw_after_planet(moon)</text>
+    </g>
+  </g>
+</svg>
