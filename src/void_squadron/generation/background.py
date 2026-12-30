@@ -11,6 +11,24 @@ from void_squadron.core.rng import SeededStreams
 CHUNK_HEIGHT: float = 360.0
 
 
+PLANET_VARIANTS: tuple[str, ...] = (
+    "earth",
+    "terran_moon",
+    "ringed_gas",
+    "ice_giant",
+    "lava_world",
+    "desert_world",
+)
+
+NEBULA_PALETTES: tuple[str, ...] = (
+    "#4c1d95",  # deep violet
+    "#0e7490",  # cyan teal
+    "#831843",  # dusty rose
+    "#1e3a8a",  # cosmic indigo
+    "#9a3412",  # warm amber dust
+)
+
+
 @dataclass(frozen=True, slots=True)
 class StarPoint:
     x: float
@@ -27,6 +45,22 @@ class BackgroundProp:
     y: float
     scale: float
     layer: int
+    variant: str = "earth"
+    rotation: float = 0.0
+    spin_speed: float = 0.0
+
+
+@dataclass(frozen=True, slots=True)
+class NebulaPatch:
+    x: float
+    y: float
+    width: float
+    height: float
+    tilt: float
+    color_hex: str
+    secondary_hex: str
+    alpha: float
+    layer: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +68,7 @@ class BackgroundChunk:
     chunk_index: int
     stars: tuple[StarPoint, ...]
     props: tuple[BackgroundProp, ...]
+    nebulae: tuple[NebulaPatch, ...] = ()
 
 
 class BackgroundDirector:
@@ -82,6 +117,28 @@ class BackgroundDirector:
                         alpha=min(0.55, 0.14 + layer * 0.08 + rng.uniform(0.0, 0.10)),
                     )
                 )
+
+        # Occasional soft star nebula behind stars and planets
+        nebulae: list[NebulaPatch] = []
+        if rng.random() < 0.36:
+            primary_hex = self.biome.palette.get("nebula", rng.choice(NEBULA_PALETTES))
+            secondary_hex = rng.choice(NEBULA_PALETTES)
+            if rng.random() < 0.55:
+                primary_hex = rng.choice(NEBULA_PALETTES)
+            nebulae.append(
+                NebulaPatch(
+                    x=rng.uniform(55.0, LOGICAL_WIDTH - 55.0),
+                    y=rng.uniform(60.0, CHUNK_HEIGHT - 60.0),
+                    width=rng.uniform(160.0, 310.0),
+                    height=rng.uniform(95.0, 210.0),
+                    tilt=rng.uniform(-42.0, 42.0),
+                    color_hex=primary_hex,
+                    secondary_hex=secondary_hex,
+                    alpha=rng.uniform(0.07, 0.15),
+                    layer=0,
+                )
+            )
+
         props: list[BackgroundProp] = []
         if rng.random() < self.biome.asteroid_density:
             props.append(
@@ -89,20 +146,40 @@ class BackgroundDirector:
                     kind="asteroid",
                     x=rng.uniform(40.0, LOGICAL_WIDTH - 40.0),
                     y=rng.uniform(40.0, CHUNK_HEIGHT - 40.0),
-                    scale=rng.uniform(0.35, 0.72),
+                    scale=rng.uniform(0.28, 0.62),
                     layer=2,
+                    variant="asteroid",
+                    rotation=rng.uniform(0.0, 360.0),
+                    spin_speed=rng.uniform(-24.0, 24.0),
                 )
             )
-        if chunk_index % 4 == 1 and rng.random() < 0.55:
+
+        # Diverse planet types of differing sizes across chunks
+        if chunk_index % 3 == 1 and rng.random() < 0.68:
+            variant = rng.choice(PLANET_VARIANTS)
+            if variant == "terran_moon":
+                p_scale = rng.uniform(0.45, 0.85)
+            elif variant in ("ringed_gas", "ice_giant"):
+                p_scale = rng.uniform(0.85, 1.75)
+            else:
+                p_scale = rng.uniform(0.55, 1.65)
             props.append(
                 BackgroundProp(
                     kind="planet",
-                    x=rng.uniform(70.0, LOGICAL_WIDTH - 70.0),
-                    y=rng.uniform(90.0, CHUNK_HEIGHT - 90.0),
-                    scale=rng.uniform(1.0, 1.8),
+                    x=rng.uniform(65.0, LOGICAL_WIDTH - 65.0),
+                    y=rng.uniform(85.0, CHUNK_HEIGHT - 85.0),
+                    scale=p_scale,
                     layer=1,
+                    variant=variant,
+                    rotation=rng.uniform(-22.0, 22.0),
                 )
             )
-        chunk = BackgroundChunk(chunk_index=chunk_index, stars=tuple(stars), props=tuple(props))
+
+        chunk = BackgroundChunk(
+            chunk_index=chunk_index,
+            stars=tuple(stars),
+            props=tuple(props),
+            nebulae=tuple(nebulae),
+        )
         self._cache[chunk_index] = chunk
         return chunk

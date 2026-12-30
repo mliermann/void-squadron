@@ -177,3 +177,39 @@ def test_difficulty_selection_and_veteran_scaling() -> None:
     assert sim.enemies[0].hp > arcade_sim.enemies[0].hp
     assert sim.enemies[0].fire_cooldown < arcade_sim.enemies[0].fire_cooldown
     assert sim.enemies[0].speed > arcade_sim.enemies[0].speed
+
+
+def test_autopilot_dodges_bullets_and_plays_safely() -> None:
+    from void_squadron.systems.autopilot import compute_autoplay_input
+
+    sim = GameSimulation(seed=1987, difficulty=Difficulty.ARCADE)
+    # Title phase returns idle non-firing frame
+    idle = compute_autoplay_input(sim)
+    assert idle.fire is False
+
+    sim.start_run()
+    sim.player.x = 240.0
+    sim.player.y = 120.0
+    sim.player.invuln_timer = 0.0
+    # Bullet heading straight toward player from slightly to the left
+    sim.projectiles.append(
+        ProjectileEntity(236.0, 145.0, 236.0, 155.0, 0.0, -200.0, 4.0, 1, from_player=False)
+    )
+    evade = compute_autoplay_input(sim)
+    assert evade.fire is True
+    assert evade.move_x > 0.0  # Dodges away from bullet lane to the right
+
+    # Very close incoming bullet triggers emergency bomb/roll
+    sim.projectiles.append(
+        ProjectileEntity(240.0, 132.0, 240.0, 140.0, 0.0, -200.0, 4.0, 1, from_player=False)
+    )
+    panic = compute_autoplay_input(sim)
+    assert panic.roll_or_bomb is True
+
+    # Autopilot can drive 10 seconds of real combat smoothly without crashing
+    sim.projectiles.clear()
+    for _ in range(600):
+        inp = compute_autoplay_input(sim)
+        sim.step(inp, FIXED_DT)
+    assert sim.tick == 600
+    assert sim.score >= 0

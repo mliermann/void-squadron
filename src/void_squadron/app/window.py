@@ -1,4 +1,4 @@
-"""Arcade 3.3.3 graphical window with 2x scaled playfield, retro arcade typography, and KB/gamepad/mouse controls."""
+"""Arcade 3.3.3 graphical window with sci-fi pixel HUD, icon gauges, rich parallax space, and attract/auto-play."""
 
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ from void_squadron.core.constants import (
     LOGICAL_HEIGHT,
     LOGICAL_WIDTH,
     MAX_CATCHUP_STEPS,
+    MAX_LIVES,
+    MAX_BOMBS,
     MAX_PARTICLES,
 )
 from void_squadron.core.events import EventKind
@@ -26,6 +28,7 @@ from void_squadron.core.state import (
     GameSimulation,
 )
 from void_squadron.entities import InputFrame, ProjectileEntity
+from void_squadron.generation.background import BackgroundProp, NebulaPatch
 from void_squadron.persistence.store import (
     HighScoreEntry,
     load_high_scores,
@@ -33,6 +36,7 @@ from void_squadron.persistence.store import (
     save_high_scores,
     save_settings,
 )
+from void_squadron.systems.autopilot import compute_autoplay_input
 
 ASSETS_ROOT = Path(__file__).resolve().parent.parent / "assets"
 DEFAULT_WINDOW_SCALE = 2
@@ -42,9 +46,11 @@ COLOR_BG = (7, 15, 33)
 COLOR_LETTERBOX = (3, 7, 18)
 COLOR_WHITE = (248, 250, 252)
 COLOR_MUTED = (148, 163, 184)
+COLOR_DIM = (71, 85, 105)
 COLOR_CYAN = (56, 189, 248)
 COLOR_AMBER = (245, 158, 11)
 COLOR_AMBER_DARK = (120, 53, 15)
+COLOR_GOLD = (250, 204, 21)
 COLOR_ROSE = (244, 63, 94)
 COLOR_EMERALD = (52, 211, 153)
 COLOR_FUCHSIA = (232, 121, 249)
@@ -56,25 +62,38 @@ DIFFICULTY_COLORS: dict[Difficulty, tuple[int, int, int]] = {
     Difficulty.VETERAN: COLOR_ROSE,
 }
 
-# Logical layout of the 3 start-screen difficulty buttons
-DIFF_BTN_Y = LOGICAL_HEIGHT * 0.5 - 44.0
+# Logical layout of start-screen buttons
+DIFF_BTN_Y = LOGICAL_HEIGHT * 0.5 - 22.0
 DIFF_BTN_W = 108.0
 DIFF_BTN_H = 30.0
 DIFF_BTN_GAP = 118.0
 
-# Retro arcade font fallback chain (uses installed pixel fonts when available)
+AUTO_BTN_Y = LOGICAL_HEIGHT * 0.5 - 86.0
+AUTO_BTN_W = 186.0
+AUTO_BTN_H = 26.0
+
+# Sci-fi pixel fonts bundled directly with Arcade 3.3 (plus crisp fallbacks)
 TITLE_FONT_CHAIN: tuple[str, ...] = (
+    "Kenney Future",
+    "Kenney Pixel Square",
     "Press Start 2P",
-    "Kenney Pixel",
     "VT323",
     "DejaVu Sans Mono",
-    "Liberation Mono",
+    "Courier New",
+)
+SCORE_FONT_CHAIN: tuple[str, ...] = (
+    "Kenney Pixel Square",
+    "Kenney Future Narrow",
+    "Kenney Future",
+    "Press Start 2P",
+    "DejaVu Sans Mono",
     "Courier New",
 )
 HUD_FONT_CHAIN: tuple[str, ...] = (
+    "Kenney Future Narrow",
+    "Kenney Pixel",
     "JetBrains Mono",
     "DejaVu Sans Mono",
-    "Liberation Mono",
     "Courier New",
 )
 
@@ -105,7 +124,13 @@ def _hex_to_rgb(value: str, fallback: tuple[int, int, int]) -> tuple[int, int, i
 class VoidSquadronWindow(arcade.Window):
     """Resizable desktop window defaulting to 2x scale (960x1440) with uniform letterboxing."""
 
-    def __init__(self, seed: int = 1987, difficulty: str = "arcade", smoke_frames: int = 0) -> None:
+    def __init__(
+        self,
+        seed: int = 1987,
+        difficulty: str = "arcade",
+        smoke_frames: int = 0,
+        autoplay: bool = False,
+    ) -> None:
         super().__init__(
             width=LOGICAL_WIDTH * DEFAULT_WINDOW_SCALE,
             height=LOGICAL_HEIGHT * DEFAULT_WINDOW_SCALE,
@@ -114,9 +139,17 @@ class VoidSquadronWindow(arcade.Window):
         )
         self.settings = load_settings()
         self.high_scores = load_high_scores()
+        self._best_score = self.high_scores.entries[0].score if self.high_scores.entries else 0
         self.sim = GameSimulation(seed=seed, difficulty=Difficulty(difficulty))
+        self._attract_sim = GameSimulation(seed=seed + 77, difficulty=Difficulty(difficulty))
+        self._attract_sim.start_run()
+        self._attract_restart_timer = 0.0
+        self._autoplay_active = False
+        self._autoplay_restart_timer = 0.0
+
         self.smoke_frames = smoke_frames
         self._frame_count = 0
+        self._elapsed = 0.0
         self._accumulator = 0.0
         self._keys: set[int] = set()
         self._autofire = self.settings.autofire
@@ -134,6 +167,9 @@ class VoidSquadronWindow(arcade.Window):
         self._load_textures()
         self._init_text_objects()
         self._layout_text_objects()
+
+        if autoplay:
+            self._start_autoplay()
 
     def _viewport_transform(self) -> tuple[float, float, float]:
         """Return (scale, offset_x, offset_y) keeping 480x720 aspect ratio intact."""
@@ -154,114 +190,135 @@ class VoidSquadronWindow(arcade.Window):
         ly = max(0.0, min(LOGICAL_HEIGHT, (sy - oy) / scale))
         return lx, ly
 
+    def _active_sim(self) -> GameSimulation:
+        if self.sim.phase == GamePhase.TITLE and not self._autoplay_active:
+            return self._attract_sim
+        return self.sim
+
+    def _restart_attract(self) -> None:
+        self._attract_sim = GameSimulation(
+            seed=(self.sim.seed + 77 + self._frame_count) % 99999,
+            difficulty=self.sim.difficulty,
+        )
+        self._attract_sim.start_run()
+        self._attract_restart_timer = 0.0
+        self._particles.clear()
+
+    def _start_player_run(self) -> None:
+        self._autoplay_active = False
+        self._autoplay_restart_timer = 0.0
+        self._particles.clear()
+        self.sim.start_run()
+
+    def _start_autoplay(self) -> None:
+        self._autoplay_active = True
+        self._autoplay_restart_timer = 0.0
+        self._particles.clear()
+        self.sim.start_run()
+
+    def _return_to_title(self) -> None:
+        self._autoplay_active = False
+        self._autoplay_restart_timer = 0.0
+        self.sim.phase = GamePhase.TITLE
+        self._restart_attract()
+
     def _init_text_objects(self) -> None:
-        """Pre-allocate cached arcade.Text objects to avoid per-frame draw_text overhead."""
-        self._hud_top = arcade.Text(
-            text="",
-            x=16,
-            y=self.height - 20,
-            color=COLOR_WHITE,
-            font_size=14,
-            font_name=HUD_FONT_CHAIN,
-            bold=True,
-            anchor_y="top",
+        """Pre-allocate cached arcade.Text objects using bundled sci-fi pixel fonts."""
+        # Top arcade header labels & numeric displays
+        self._lbl_score = arcade.Text(
+            text="SCORE", x=16, y=self.height - 10, color=COLOR_AMBER,
+            font_size=9, font_name=HUD_FONT_CHAIN, anchor_x="left", anchor_y="top",
         )
-        self._hud_bottom = arcade.Text(
-            text="",
-            x=16,
-            y=16,
-            color=COLOR_MUTED,
-            font_size=12,
-            font_name=HUD_FONT_CHAIN,
-            anchor_y="bottom",
+        self._val_score = arcade.Text(
+            text="0000000", x=16, y=self.height - 26, color=COLOR_WHITE,
+            font_size=16, font_name=SCORE_FONT_CHAIN, bold=True, anchor_x="left", anchor_y="top",
         )
+        self._val_mult = arcade.Text(
+            text="", x=150, y=self.height - 30, color=COLOR_EMERALD,
+            font_size=10, font_name=SCORE_FONT_CHAIN, anchor_x="left", anchor_y="top",
+        )
+
+        self._lbl_stage = arcade.Text(
+            text="STAGE", x=self.width * 0.5, y=self.height - 10, color=COLOR_CYAN,
+            font_size=9, font_name=HUD_FONT_CHAIN, anchor_x="center", anchor_y="top",
+        )
+        self._val_stage = arcade.Text(
+            text="01", x=self.width * 0.5, y=self.height - 26, color=COLOR_WHITE,
+            font_size=16, font_name=SCORE_FONT_CHAIN, bold=True, anchor_x="center", anchor_y="top",
+        )
+        self._val_diff_hud = arcade.Text(
+            text="ARCADE", x=self.width * 0.5, y=self.height - 46, color=COLOR_CYAN,
+            font_size=8, font_name=HUD_FONT_CHAIN, anchor_x="center", anchor_y="top",
+        )
+
+        self._lbl_high = arcade.Text(
+            text="HIGH", x=self.width - 16, y=self.height - 10, color=COLOR_GOLD,
+            font_size=9, font_name=HUD_FONT_CHAIN, anchor_x="right", anchor_y="top",
+        )
+        self._val_high = arcade.Text(
+            text="0000000", x=self.width - 16, y=self.height - 26, color=COLOR_GOLD,
+            font_size=16, font_name=SCORE_FONT_CHAIN, bold=True, anchor_x="right", anchor_y="top",
+        )
+
+        self._hud_center_bottom = arcade.Text(
+            text="", x=self.width * 0.5, y=14, color=COLOR_MUTED,
+            font_size=9, font_name=HUD_FONT_CHAIN, anchor_x="center", anchor_y="bottom",
+        )
+
+        # Banners & start-screen controls
         self._title_shadow = arcade.Text(
-            text="VOID SQUADRON",
-            x=self.width * 0.5 + 4,
-            y=self.height * 0.56 - 4,
-            color=COLOR_AMBER_DARK,
-            font_size=40,
-            font_name=TITLE_FONT_CHAIN,
-            bold=True,
-            anchor_x="center",
-            anchor_y="center",
+            text="VOID SQUADRON", x=self.width * 0.5 + 4, y=self.height * 0.62 - 4,
+            color=COLOR_AMBER_DARK, font_size=36, font_name=TITLE_FONT_CHAIN,
+            bold=True, anchor_x="center", anchor_y="center",
         )
         self._title_main = arcade.Text(
-            text="VOID SQUADRON",
-            x=self.width * 0.5,
-            y=self.height * 0.56,
-            color=COLOR_AMBER,
-            font_size=40,
-            font_name=TITLE_FONT_CHAIN,
-            bold=True,
-            anchor_x="center",
-            anchor_y="center",
+            text="VOID SQUADRON", x=self.width * 0.5, y=self.height * 0.62,
+            color=COLOR_AMBER, font_size=36, font_name=TITLE_FONT_CHAIN,
+            bold=True, anchor_x="center", anchor_y="center",
+        )
+        self._attract_tag = arcade.Text(
+            text="ATTRACT MODE · LIVE DEMO", x=self.width * 0.5, y=self.height * 0.80,
+            color=COLOR_CYAN, font_size=10, font_name=HUD_FONT_CHAIN,
+            anchor_x="center", anchor_y="center",
         )
         self._banner_sub = arcade.Text(
-            text="PRESS ENTER OR CLICK TO LAUNCH",
-            x=self.width * 0.5,
-            y=self.height * 0.48,
-            color=COLOR_CYAN,
-            font_size=15,
-            font_name=TITLE_FONT_CHAIN,
-            anchor_x="center",
-            anchor_y="center",
+            text="PRESS ENTER OR CLICK TO LAUNCH", x=self.width * 0.5, y=self.height * 0.54,
+            color=COLOR_CYAN, font_size=13, font_name=TITLE_FONT_CHAIN,
+            anchor_x="center", anchor_y="center",
         )
         self._banner_hint = arcade.Text(
-            text="ARROWS/WASD · SPACE/J FIRE · SHIFT/K BOMB · TAB MOUSE",
-            x=self.width * 0.5,
-            y=self.height * 0.42,
-            color=COLOR_MUTED,
-            font_size=11,
-            font_name=HUD_FONT_CHAIN,
-            anchor_x="center",
-            anchor_y="center",
+            text="", x=self.width * 0.5, y=self.height * 0.30,
+            color=COLOR_MUTED, font_size=10, font_name=HUD_FONT_CHAIN,
+            anchor_x="center", anchor_y="center",
         )
         self._boss_label = arcade.Text(
-            text="",
-            x=self.width * 0.5,
-            y=self.height - 52,
-            color=COLOR_ROSE,
-            font_size=11,
-            font_name=TITLE_FONT_CHAIN,
-            bold=True,
-            anchor_x="center",
-            anchor_y="top",
+            text="", x=self.width * 0.5, y=self.height - 76,
+            color=COLOR_ROSE, font_size=10, font_name=TITLE_FONT_CHAIN,
+            bold=True, anchor_x="center", anchor_y="top",
         )
         self._diff_heading = arcade.Text(
-            text="SELECT DIFFICULTY",
-            x=self.width * 0.5,
-            y=self.height * 0.44,
-            color=COLOR_MUTED,
-            font_size=10,
-            font_name=HUD_FONT_CHAIN,
-            bold=True,
-            anchor_x="center",
-            anchor_y="center",
+            text="SELECT DIFFICULTY", x=self.width * 0.5, y=self.height * 0.51,
+            color=COLOR_MUTED, font_size=10, font_name=HUD_FONT_CHAIN,
+            bold=True, anchor_x="center", anchor_y="center",
         )
         self._diff_labels: dict[Difficulty, arcade.Text] = {
             diff: arcade.Text(
                 text=DIFFICULTY_PROFILES[diff].label,
-                x=self.width * 0.5,
-                y=self.height * 0.40,
-                color=DIFFICULTY_COLORS[diff],
-                font_size=12,
-                font_name=TITLE_FONT_CHAIN,
-                bold=True,
-                anchor_x="center",
-                anchor_y="center",
+                x=self.width * 0.5, y=self.height * 0.47,
+                color=DIFFICULTY_COLORS[diff], font_size=12, font_name=TITLE_FONT_CHAIN,
+                bold=True, anchor_x="center", anchor_y="center",
             )
             for diff in DIFFICULTY_ORDER
         }
         self._diff_tagline = arcade.Text(
-            text="",
-            x=self.width * 0.5,
-            y=self.height * 0.35,
-            color=COLOR_CYAN,
-            font_size=10,
-            font_name=HUD_FONT_CHAIN,
-            anchor_x="center",
-            anchor_y="center",
+            text="", x=self.width * 0.5, y=self.height * 0.42,
+            color=COLOR_CYAN, font_size=10, font_name=HUD_FONT_CHAIN,
+            anchor_x="center", anchor_y="center",
+        )
+        self._autoplay_btn_label = arcade.Text(
+            text="AUTO-PLAY MODE [E]", x=self.width * 0.5, y=self.height * 0.36,
+            color=COLOR_GOLD, font_size=10, font_name=TITLE_FONT_CHAIN,
+            bold=True, anchor_x="center", anchor_y="center",
         )
 
     def _difficulty_button_center(self, diff: Difficulty) -> tuple[float, float]:
@@ -278,40 +335,75 @@ class VoidSquadronWindow(arcade.Window):
                 return diff
         return None
 
+    def _hit_test_autoplay_button(self, lx: float, ly: float) -> bool:
+        return (
+            abs(lx - LOGICAL_WIDTH * 0.5) <= AUTO_BTN_W * 0.5 + 4.0
+            and abs(ly - AUTO_BTN_Y) <= AUTO_BTN_H * 0.5 + 4.0
+        )
+
     def _layout_text_objects(self) -> None:
         scale, ox, oy = self._viewport_transform()
         cx = ox + LOGICAL_WIDTH * scale * 0.5
         cy = oy + LOGICAL_HEIGHT * scale * 0.5
-        hud_size = max(10, round(7.5 * scale))
-        title_size = max(18, round(20 * scale))
-        sub_size = max(10, round(7.5 * scale))
-        hint_size = max(8, round(5.5 * scale))
+        top_y = oy + (LOGICAL_HEIGHT - 8) * scale
+        val_y = oy + (LOGICAL_HEIGHT - 19) * scale
+        lbl_sz = max(8, round(4.8 * scale))
+        val_sz = max(12, round(9.6 * scale))
 
-        self._hud_top.x = ox + 10 * scale
-        self._hud_top.y = oy + (LOGICAL_HEIGHT - 10) * scale
-        self._hud_top.font_size = hud_size
+        # Top 3-column arcade header
+        self._lbl_score.x = ox + 10 * scale
+        self._lbl_score.y = top_y
+        self._lbl_score.font_size = lbl_sz
+        self._val_score.x = ox + 10 * scale
+        self._val_score.y = val_y
+        self._val_score.font_size = val_sz
+        self._val_mult.x = ox + 128 * scale
+        self._val_mult.y = val_y - 3 * scale
+        self._val_mult.font_size = max(8, round(6.2 * scale))
 
-        self._hud_bottom.x = ox + 10 * scale
-        self._hud_bottom.y = oy + 10 * scale
-        self._hud_bottom.font_size = max(9, round(6.2 * scale))
+        self._lbl_stage.x = cx
+        self._lbl_stage.y = top_y
+        self._lbl_stage.font_size = lbl_sz
+        self._val_stage.x = cx
+        self._val_stage.y = val_y
+        self._val_stage.font_size = val_sz
+        self._val_diff_hud.x = cx
+        self._val_diff_hud.y = oy + (LOGICAL_HEIGHT - 36) * scale
+        self._val_diff_hud.font_size = max(7, round(4.4 * scale))
 
+        self._lbl_high.x = ox + (LOGICAL_WIDTH - 10) * scale
+        self._lbl_high.y = top_y
+        self._lbl_high.font_size = lbl_sz
+        self._val_high.x = ox + (LOGICAL_WIDTH - 10) * scale
+        self._val_high.y = val_y
+        self._val_high.font_size = val_sz
+
+        self._hud_center_bottom.x = cx
+        self._hud_center_bottom.y = oy + 11 * scale
+        self._hud_center_bottom.font_size = max(8, round(4.8 * scale))
+
+        title_size = max(16, round(18.5 * scale))
         self._title_shadow.x = cx + 2 * scale
-        self._title_shadow.y = cy + 62 * scale - 2 * scale
+        self._title_shadow.y = cy + 86 * scale - 2 * scale
         self._title_shadow.font_size = title_size
 
         self._title_main.x = cx
-        self._title_main.y = cy + 62 * scale
+        self._title_main.y = cy + 86 * scale
         self._title_main.font_size = title_size
 
+        self._attract_tag.x = cx
+        self._attract_tag.y = oy + (LOGICAL_HEIGHT - 64) * scale
+        self._attract_tag.font_size = max(8, round(5.2 * scale))
+
         self._banner_sub.x = cx
-        self._banner_sub.y = cy + 12 * scale
-        self._banner_sub.font_size = sub_size
+        self._banner_sub.y = cy + 36 * scale
+        self._banner_sub.font_size = max(9, round(6.8 * scale))
 
         self._diff_heading.x = cx
-        self._diff_heading.y = cy - 18 * scale
-        self._diff_heading.font_size = max(8, round(5.2 * scale))
+        self._diff_heading.y = cy + 6 * scale
+        self._diff_heading.font_size = max(8, round(5.0 * scale))
 
-        btn_font = max(9, round(6.4 * scale))
+        btn_font = max(8, round(5.8 * scale))
         for diff in DIFFICULTY_ORDER:
             lx, ly = self._difficulty_button_center(diff)
             sx, sy, _ = self._to_screen(lx, ly)
@@ -321,16 +413,21 @@ class VoidSquadronWindow(arcade.Window):
             lbl.font_size = btn_font
 
         self._diff_tagline.x = cx
-        self._diff_tagline.y = cy - 76 * scale
-        self._diff_tagline.font_size = max(8, round(5.6 * scale))
+        self._diff_tagline.y = cy - 54 * scale
+        self._diff_tagline.font_size = max(8, round(4.9 * scale))
+
+        ax, ay, _ = self._to_screen(LOGICAL_WIDTH * 0.5, AUTO_BTN_Y)
+        self._autoplay_btn_label.x = ax
+        self._autoplay_btn_label.y = ay
+        self._autoplay_btn_label.font_size = max(8, round(5.5 * scale))
 
         self._banner_hint.x = cx
-        self._banner_hint.y = cy - 106 * scale
-        self._banner_hint.font_size = hint_size
+        self._banner_hint.y = cy - 122 * scale
+        self._banner_hint.font_size = max(8, round(4.8 * scale))
 
         self._boss_label.x = cx
-        self._boss_label.y = oy + (LOGICAL_HEIGHT - 28) * scale
-        self._boss_label.font_size = max(9, round(5.8 * scale))
+        self._boss_label.y = oy + (LOGICAL_HEIGHT - 56) * scale
+        self._boss_label.font_size = max(8, round(5.2 * scale))
 
     def on_resize(self, width: int, height: int) -> None:
         super().on_resize(width, height)
@@ -377,15 +474,19 @@ class VoidSquadronWindow(arcade.Window):
         if asteroid_path.exists():
             self._textures["prop:asteroid"] = arcade.load_texture(str(asteroid_path))
 
-        planet_path = ASSETS_ROOT / "sprites/environment/planets_pngs_earth-like_planet.png"
-        if planet_path.exists():
-            try:
-                sheet = arcade.load_spritesheet(str(planet_path))
-                frames = sheet.get_texture_grid(size=(96, 96), columns=1, count=1)
-                if frames:
-                    self._textures["prop:planet"] = frames[0]
-            except Exception:
-                pass
+        for tex_key, rel in (
+            ("prop:planet:earth", "sprites/environment/planets_pngs_earth-like_planet.png"),
+            ("prop:planet:terran_moon", "sprites/environment/planets_pngs_earth-like_planet_-_without_back_glow.png"),
+        ):
+            pp = ASSETS_ROOT / rel
+            if pp.exists():
+                try:
+                    sheet = arcade.load_spritesheet(str(pp))
+                    frames = sheet.get_texture_grid(size=(96, 96), columns=1, count=1)
+                    if frames:
+                        self._textures[tex_key] = frames[0]
+                except Exception:
+                    pass
 
         # Pickup icons (32x32 frame 0 from horizontal sprite strips)
         for pid, spec in self.sim.content.pickups.items():
@@ -446,29 +547,55 @@ class VoidSquadronWindow(arcade.Window):
 
     def on_key_press(self, symbol: int, modifiers: int) -> None:
         self._keys.add(symbol)
-        if self.sim.phase in (GamePhase.TITLE, GamePhase.GAME_OVER):
+        # Explicit auto-play controls
+        if self._autoplay_active:
+            if symbol == arcade.key.ENTER:
+                self._start_player_run()
+                return
+            if symbol in (arcade.key.ESCAPE, arcade.key.E):
+                self._return_to_title()
+                return
+            if symbol == arcade.key.P:
+                self.sim.toggle_pause()
+                return
+
+        if self.sim.phase in (GamePhase.TITLE, GamePhase.GAME_OVER) and not self._autoplay_active:
             if symbol in (arcade.key.LEFT, arcade.key.A):
                 self.sim.cycle_difficulty(-1)
+                if self.sim.phase == GamePhase.TITLE:
+                    self._restart_attract()
                 return
             if symbol in (arcade.key.RIGHT, arcade.key.D):
                 self.sim.cycle_difficulty(1)
+                if self.sim.phase == GamePhase.TITLE:
+                    self._restart_attract()
                 return
             if symbol == arcade.key.KEY_1:
                 self.sim.set_difficulty(Difficulty.CASUAL)
+                if self.sim.phase == GamePhase.TITLE:
+                    self._restart_attract()
                 return
             if symbol == arcade.key.KEY_2:
                 self.sim.set_difficulty(Difficulty.ARCADE)
+                if self.sim.phase == GamePhase.TITLE:
+                    self._restart_attract()
                 return
             if symbol == arcade.key.KEY_3:
                 self.sim.set_difficulty(Difficulty.VETERAN)
+                if self.sim.phase == GamePhase.TITLE:
+                    self._restart_attract()
                 return
+            if symbol == arcade.key.E:
+                self._start_autoplay()
+                return
+
         if symbol in (arcade.key.LSHIFT, arcade.key.RSHIFT, arcade.key.K):
             self._roll_pressed = True
         elif symbol in (arcade.key.P, arcade.key.ESCAPE):
             self.sim.toggle_pause()
         elif symbol == arcade.key.ENTER:
             if self.sim.phase in (GamePhase.TITLE, GamePhase.GAME_OVER):
-                self.sim.start_run()
+                self._start_player_run()
         elif symbol == arcade.key.M:
             self.settings.muted = not self.settings.muted
             save_settings(self.settings)
@@ -490,16 +617,24 @@ class VoidSquadronWindow(arcade.Window):
         lx, ly = self._to_logical(float(x), float(y))
         self._mouse_target = (lx, ly)
         if button == arcade.MOUSE_BUTTON_LEFT:
+            if self._autoplay_active:
+                self._start_player_run()
+                return
             if self.sim.phase in (GamePhase.TITLE, GamePhase.GAME_OVER):
                 picked = self._hit_test_difficulty(lx, ly)
                 if picked is not None:
                     self.sim.set_difficulty(picked)
+                    if self.sim.phase == GamePhase.TITLE:
+                        self._restart_attract()
                     return
-                self.sim.start_run()
+                if self._hit_test_autoplay_button(lx, ly):
+                    self._start_autoplay()
+                    return
+                self._start_player_run()
             else:
                 self._mouse_firing = True
         elif button == arcade.MOUSE_BUTTON_RIGHT:
-            if self.sim.phase == GamePhase.PLAYING:
+            if self.sim.phase == GamePhase.PLAYING and not self._autoplay_active:
                 self._roll_pressed = True
 
     def on_mouse_release(self, x: int, y: int, button: int, modifiers: int) -> None:
@@ -521,15 +656,8 @@ class VoidSquadronWindow(arcade.Window):
         if ring_radius > 0.0:
             self._particles.append(
                 Particle(
-                    x=x,
-                    y=y,
-                    vx=0.0,
-                    vy=0.0,
-                    size=ring_radius,
-                    life=0.38,
-                    max_life=0.38,
-                    color=palette[0],
-                    is_ring=True,
+                    x=x, y=y, vx=0.0, vy=0.0, size=ring_radius,
+                    life=0.38, max_life=0.38, color=palette[0], is_ring=True,
                 )
             )
         room = max(0, MAX_PARTICLES - len(self._particles))
@@ -539,13 +667,11 @@ class VoidSquadronWindow(arcade.Window):
             life = self._fx_rng.uniform(life_max * 0.45, life_max)
             self._particles.append(
                 Particle(
-                    x=x,
-                    y=y,
+                    x=x, y=y,
                     vx=math.cos(angle) * speed,
                     vy=math.sin(angle) * speed,
                     size=self._fx_rng.uniform(2.0, 5.2),
-                    life=life,
-                    max_life=life,
+                    life=life, max_life=life,
                     color=self._fx_rng.choice(palette),
                 )
             )
@@ -568,24 +694,48 @@ class VoidSquadronWindow(arcade.Window):
         self._particles = kept
 
     def on_update(self, delta_time: float) -> None:
-        self._accumulator += min(delta_time, FIXED_DT * MAX_CATCHUP_STEPS)
+        clamped_dt = min(delta_time, FIXED_DT * MAX_CATCHUP_STEPS)
+        self._elapsed += clamped_dt
+        self._accumulator += clamped_dt
         steps = 0
+
+        on_title_attract = self.sim.phase == GamePhase.TITLE and not self._autoplay_active
         while self._accumulator >= FIXED_DT and steps < MAX_CATCHUP_STEPS:
-            self.sim.step(self._build_input(), FIXED_DT)
+            if on_title_attract:
+                self._attract_sim.step(compute_autoplay_input(self._attract_sim), FIXED_DT)
+            elif self._autoplay_active:
+                self.sim.step(compute_autoplay_input(self.sim), FIXED_DT)
+            else:
+                self.sim.step(self._build_input(), FIXED_DT)
             self._accumulator -= FIXED_DT
             steps += 1
-        self._drain_events()
-        self._update_particles(min(delta_time, FIXED_DT * MAX_CATCHUP_STEPS))
+
+        if on_title_attract:
+            self._drain_events(self._attract_sim, silent=True, record_score=False)
+            if self._attract_sim.phase == GamePhase.GAME_OVER:
+                self._attract_restart_timer += clamped_dt
+                if self._attract_restart_timer >= 2.2:
+                    self._restart_attract()
+        elif self._autoplay_active:
+            self._drain_events(self.sim, silent=False, record_score=False)
+            if self.sim.phase == GamePhase.GAME_OVER:
+                self._autoplay_restart_timer += clamped_dt
+                if self._autoplay_restart_timer >= 2.5:
+                    self._start_autoplay()
+        else:
+            self._drain_events(self.sim, silent=False, record_score=True)
+
+        self._update_particles(clamped_dt)
         self._frame_count += 1
         if self.smoke_frames and self._frame_count >= self.smoke_frames:
             self.close()
 
-    def _drain_events(self) -> None:
+    def _drain_events(self, sim: GameSimulation, silent: bool, record_score: bool) -> None:
         fire_palette = (COLOR_WHITE, COLOR_AMBER, (251, 146, 60), COLOR_ROSE)
         player_palette = (COLOR_WHITE, COLOR_CYAN, COLOR_AMBER, COLOR_ROSE)
         shield_palette = (COLOR_WHITE, COLOR_EMERALD, COLOR_CYAN)
 
-        for ev in self.sim.events.drain():
+        for ev in sim.events.drain():
             if ev.kind == EventKind.ENEMY_HIT:
                 self._spawn_explosion(ev.x, ev.y, count=4, speed_max=110.0, palette=(COLOR_WHITE, COLOR_AMBER), life_max=0.22)
             elif ev.kind == EventKind.ENEMY_DESTROYED:
@@ -602,18 +752,21 @@ class VoidSquadronWindow(arcade.Window):
             elif ev.kind == EventKind.BOMB_USED:
                 self._spawn_explosion(ev.x, ev.y, count=48, speed_max=320.0, palette=(COLOR_WHITE, COLOR_CYAN, COLOR_AMBER), ring_radius=190.0, life_max=0.65)
             elif ev.kind == EventKind.GAME_OVER:
-                self._spawn_explosion(self.sim.player.x, self.sim.player.y, count=52, speed_max=260.0, palette=player_palette, ring_radius=78.0, life_max=0.9)
-                self.high_scores.record(
-                    HighScoreEntry(
-                        initials="ACE",
-                        score=self.sim.score,
-                        stage=self.sim.stage_index,
-                        seed=self.sim.seed,
-                        difficulty=self.sim.difficulty.value,
+                self._spawn_explosion(sim.player.x, sim.player.y, count=52, speed_max=260.0, palette=player_palette, ring_radius=78.0, life_max=0.9)
+                if record_score:
+                    if sim.score > self._best_score:
+                        self._best_score = sim.score
+                    self.high_scores.record(
+                        HighScoreEntry(
+                            initials="ACE",
+                            score=sim.score,
+                            stage=sim.stage_index,
+                            seed=sim.seed,
+                            difficulty=sim.difficulty.value,
+                        )
                     )
-                )
-                save_high_scores(self.high_scores)
-            if self.settings.muted:
+                    save_high_scores(self.high_scores)
+            if silent or self.settings.muted:
                 continue
             key_map = {
                 EventKind.PLAYER_SHOT: "laser",
@@ -631,6 +784,147 @@ class VoidSquadronWindow(arcade.Window):
                 vol = self.settings.master_volume * self.settings.sfx_volume
                 self._sfx[sfx_name][ev.tick % len(self._sfx[sfx_name])].play(volume=vol)
 
+    def _draw_nebula(self, neb: NebulaPatch, sx: float, sy: float, scale: float) -> None:
+        c1 = _hex_to_rgb(neb.color_hex, (76, 29, 149))
+        c2 = _hex_to_rgb(neb.secondary_hex, (14, 116, 144))
+        w = neb.width * scale
+        h = neb.height * scale
+        a_base = int(neb.alpha * 255)
+        arcade.draw_ellipse_filled(sx, sy, w, h, (c1[0], c1[1], c1[2], max(8, a_base // 2)), tilt_angle=neb.tilt)
+        arcade.draw_ellipse_filled(
+            sx + w * 0.14, sy - h * 0.10, w * 0.72, h * 0.68,
+            (c2[0], c2[1], c2[2], max(10, int(a_base * 0.75))), tilt_angle=neb.tilt - 18.0,
+        )
+        arcade.draw_ellipse_filled(
+            sx - w * 0.10, sy + h * 0.08, w * 0.46, h * 0.42,
+            (c1[0], c1[1], c1[2], max(12, a_base)), tilt_angle=neb.tilt + 12.0,
+        )
+        arcade.draw_ellipse_filled(
+            sx, sy, w * 0.24, h * 0.22,
+            (248, 250, 252, max(6, a_base // 3)), tilt_angle=neb.tilt,
+        )
+
+    def _draw_planet(self, prop: BackgroundProp, sx: float, sy: float, scale: float) -> None:
+        size = 96.0 * prop.scale * scale
+        radius = size * 0.44
+        variant = prop.variant
+
+        if variant in ("earth", "terran_moon"):
+            ptex = self._textures.get(f"prop:planet:{variant}") or self._textures.get("prop:planet:earth")
+            if ptex:
+                arcade.draw_texture_rect(
+                    ptex,
+                    arcade.XYWH(sx, sy, size, size),
+                    angle=prop.rotation,
+                    pixelated=True,
+                )
+                return
+
+        if variant == "ringed_gas":
+            # Back ring arc, warm gas giant body with bands, and front ring rim
+            arcade.draw_ellipse_outline(
+                sx, sy, radius * 3.1, radius * 0.85, (217, 179, 130, 145),
+                border_width=max(2.0, 4.5 * prop.scale * scale), tilt_angle=prop.rotation - 16.0,
+            )
+            arcade.draw_circle_filled(sx, sy, radius, (194, 142, 86))
+            arcade.draw_ellipse_filled(
+                sx, sy + radius * 0.20, radius * 1.88, radius * 0.45,
+                (234, 198, 140, 135), tilt_angle=prop.rotation - 10.0,
+            )
+            arcade.draw_ellipse_filled(
+                sx, sy - radius * 0.24, radius * 1.80, radius * 0.40,
+                (148, 92, 54, 155), tilt_angle=prop.rotation - 10.0,
+            )
+            arcade.draw_circle_filled(sx + radius * 0.26, sy - radius * 0.14, radius * 0.78, (15, 23, 42, 95))
+            arcade.draw_ellipse_outline(
+                sx, sy, radius * 2.55, radius * 0.68, (250, 232, 198, 110),
+                border_width=max(1.0, 2.0 * prop.scale * scale), tilt_angle=prop.rotation - 16.0,
+            )
+        elif variant == "ice_giant":
+            arcade.draw_circle_filled(sx, sy, radius * 1.08, (56, 189, 248, 42))
+            arcade.draw_circle_filled(sx, sy, radius, (56, 139, 198))
+            arcade.draw_ellipse_filled(
+                sx, sy + radius * 0.28, radius * 1.78, radius * 0.34,
+                (186, 230, 253, 130), tilt_angle=prop.rotation,
+            )
+            arcade.draw_ellipse_filled(
+                sx, sy - radius * 0.20, radius * 1.82, radius * 0.30,
+                (14, 116, 144, 140), tilt_angle=prop.rotation,
+            )
+            arcade.draw_circle_filled(sx + radius * 0.28, sy - radius * 0.15, radius * 0.78, (7, 15, 33, 105))
+        elif variant == "lava_world":
+            arcade.draw_circle_filled(sx, sy, radius * 1.08, (244, 63, 94, 46))
+            arcade.draw_circle_filled(sx, sy, radius, (68, 28, 36))
+            arcade.draw_ellipse_filled(
+                sx - radius * 0.18, sy + radius * 0.18, radius * 1.15, radius * 0.22,
+                (249, 115, 22, 175), tilt_angle=prop.rotation + 24.0,
+            )
+            arcade.draw_ellipse_filled(
+                sx + radius * 0.16, sy - radius * 0.22, radius * 0.92, radius * 0.18,
+                (244, 63, 94, 160), tilt_angle=prop.rotation - 18.0,
+            )
+            arcade.draw_circle_filled(sx + radius * 0.22, sy - radius * 0.12, radius * 0.72, (15, 10, 18, 95))
+        else:  # desert_world
+            arcade.draw_circle_filled(sx, sy, radius * 1.06, (217, 119, 6, 36))
+            arcade.draw_circle_filled(sx, sy, radius, (180, 115, 68))
+            arcade.draw_ellipse_filled(
+                sx, sy + radius * 0.14, radius * 1.72, radius * 0.36,
+                (217, 154, 96, 120), tilt_angle=prop.rotation + 8.0,
+            )
+            arcade.draw_circle_filled(sx - radius * 0.22, sy - radius * 0.18, radius * 0.24, (132, 76, 44, 140))
+            arcade.draw_circle_filled(sx + radius * 0.26, sy - radius * 0.16, radius * 0.76, (28, 18, 12, 95))
+
+    def _draw_life_and_bomb_icons(self, sim: GameSimulation, scale: float, ox: float, oy: float) -> None:
+        p = sim.player
+        icon_y = oy + 16 * scale
+        ship_sz = 16.0 * scale
+        ship_tex = self._textures.get("player")
+        life_slots = max(MAX_LIVES, p.lives)
+        for i in range(life_slots):
+            ix = ox + (16.0 + i * 20.0) * scale
+            active = i < p.lives
+            if ship_tex and active:
+                arcade.draw_texture_rect(
+                    ship_tex,
+                    arcade.XYWH(ix, icon_y, ship_sz, ship_sz),
+                    pixelated=True,
+                )
+            elif active:
+                arcade.draw_triangle_filled(
+                    ix, icon_y + 6 * scale,
+                    ix - 5 * scale, icon_y - 5 * scale,
+                    ix + 5 * scale, icon_y - 5 * scale,
+                    COLOR_CYAN,
+                )
+            else:
+                arcade.draw_triangle_outline(
+                    ix, icon_y + 6 * scale,
+                    ix - 5 * scale, icon_y - 5 * scale,
+                    ix + 5 * scale, icon_y - 5 * scale,
+                    (71, 85, 105, 130),
+                    max(1.0, scale * 0.7),
+                )
+
+        # Bomb ordnance icons anchored bottom-right
+        bomb_tex = self._textures.get("pickup:bomb")
+        bomb_sz = 15.0 * scale
+        bomb_slots = max(MAX_BOMBS, p.bombs)
+        for i in range(bomb_slots):
+            bx = ox + (LOGICAL_WIDTH - 16.0 - i * 19.0) * scale
+            active = i < p.bombs
+            if bomb_tex and active:
+                arcade.draw_texture_rect(
+                    bomb_tex,
+                    arcade.XYWH(bx, icon_y, bomb_sz, bomb_sz),
+                    pixelated=True,
+                )
+            elif active:
+                arcade.draw_circle_filled(bx, icon_y - 1 * scale, 5.2 * scale, COLOR_ROSE)
+                arcade.draw_circle_outline(bx, icon_y - 1 * scale, 5.2 * scale, COLOR_WHITE, max(1.0, 0.8 * scale))
+                arcade.draw_circle_filled(bx + 2 * scale, icon_y + 4.8 * scale, 1.8 * scale, COLOR_GOLD)
+            else:
+                arcade.draw_circle_outline(bx, icon_y - 1 * scale, 4.8 * scale, (71, 85, 105, 130), max(1.0, scale * 0.7))
+
     def _draw_difficulty_selector(self, scale: float) -> None:
         self._diff_heading.draw()
         for diff in DIFFICULTY_ORDER:
@@ -640,15 +934,11 @@ class VoidSquadronWindow(arcade.Window):
             hh = DIFF_BTN_H * 0.5 * scale
             selected = diff == self.sim.difficulty
             accent = DIFFICULTY_COLORS[diff]
-            fill = (accent[0], accent[1], accent[2], 52) if selected else (15, 23, 42, 185)
+            fill = (accent[0], accent[1], accent[2], 62) if selected else (15, 23, 42, 200)
             border = accent if selected else (71, 85, 105)
             arcade.draw_lrbt_rectangle_filled(sx - hw, sx + hw, sy - hh, sy + hh, fill)
             arcade.draw_lrbt_rectangle_outline(
-                sx - hw,
-                sx + hw,
-                sy - hh,
-                sy + hh,
-                border,
+                sx - hw, sx + hw, sy - hh, sy + hh, border,
                 max(1.5, 2.0 * scale) if selected else max(1.0, scale),
             )
             lbl = self._diff_labels[diff]
@@ -659,6 +949,14 @@ class VoidSquadronWindow(arcade.Window):
         self._diff_tagline.text = active_profile.tagline
         self._diff_tagline.color = DIFFICULTY_COLORS[self.sim.difficulty]
         self._diff_tagline.draw()
+
+        # Explicit clickable Auto-Play Mode button
+        ax, ay, _ = self._to_screen(LOGICAL_WIDTH * 0.5, AUTO_BTN_Y)
+        ahw = AUTO_BTN_W * 0.5 * scale
+        ahh = AUTO_BTN_H * 0.5 * scale
+        arcade.draw_lrbt_rectangle_filled(ax - ahw, ax + ahw, ay - ahh, ay + ahh, (250, 204, 21, 34))
+        arcade.draw_lrbt_rectangle_outline(ax - ahw, ax + ahw, ay - ahh, ay + ahh, COLOR_GOLD, max(1.2, 1.4 * scale))
+        self._autoplay_btn_label.draw()
 
     def _draw_banner(
         self,
@@ -673,7 +971,7 @@ class VoidSquadronWindow(arcade.Window):
         self._title_main.color = title_color
         self._banner_sub.text = subtitle
         if show_difficulty_selector:
-            self._banner_hint.text = "←/→ OR 1-3 DIFFICULTY · ENTER LAUNCH · TAB MOUSE"
+            self._banner_hint.text = "←/→ 1-3 DIFFICULTY · E AUTO-PLAY · ENTER LAUNCH"
         else:
             self._banner_hint.text = "ARROWS/WASD · SPACE/J FIRE · SHIFT/K BOMB · TAB MOUSE"
         self._title_shadow.draw()
@@ -689,7 +987,7 @@ class VoidSquadronWindow(arcade.Window):
         col = _hex_to_rgb(b.color, COLOR_CYAN if b.from_player else COLOR_ROSE)
         angle = math.atan2(b.vy, b.vx)
         ca, sa = math.cos(angle), math.sin(angle)
-        nx, ny = -sa, ca  # perpendicular unit vector
+        nx, ny = -sa, ca
         kind = b.kind
 
         def draw_elongated(half_len: float, half_w: float, core_color: tuple[int, int, int] = COLOR_WHITE) -> None:
@@ -720,14 +1018,10 @@ class VoidSquadronWindow(arcade.Window):
         elif kind == "beam":
             draw_elongated(13.0, 3.0 + max(0.0, b.radius - 4.5) * 0.6)
         elif kind == "missile":
-            # Mini homing rocket with glowing exhaust tail
             hl = 6.5 * scale
             hw = 2.6 * scale
             arcade.draw_circle_filled(
-                bx - ca * (hl + 2.0 * scale),
-                by - sa * (hl + 2.0 * scale),
-                2.2 * scale,
-                COLOR_AMBER,
+                bx - ca * (hl + 2.0 * scale), by - sa * (hl + 2.0 * scale), 2.2 * scale, COLOR_AMBER,
             )
             nose = (bx + ca * hl, by + sa * hl)
             left = (bx - ca * hl * 0.8 + nx * hw, by - sa * hl * 0.8 + ny * hw)
@@ -747,9 +1041,11 @@ class VoidSquadronWindow(arcade.Window):
             spin = (b.ttl * 9.0) % math.tau
             for off in (0.0, math.pi * 0.5):
                 a = spin + off
-                x1, y1 = bx + math.cos(a) * r, by + math.sin(a) * r
-                x2, y2 = bx - math.cos(a) * r, by - math.sin(a) * r
-                arcade.draw_line(x1, y1, x2, y2, col, max(1.5, 1.8 * scale))
+                arcade.draw_line(
+                    bx + math.cos(a) * r, by + math.sin(a) * r,
+                    bx - math.cos(a) * r, by - math.sin(a) * r,
+                    col, max(1.5, 1.8 * scale),
+                )
             arcade.draw_circle_filled(bx, by, 2.1 * scale, COLOR_WHITE)
         elif kind == "mine":
             r = b.radius * scale
@@ -766,18 +1062,14 @@ class VoidSquadronWindow(arcade.Window):
             arcade.draw_circle_filled(bx, by, r, col)
             arcade.draw_circle_outline(bx, by, r + 1.0 * scale, COLOR_WHITE, max(1, round(0.75 * scale)))
             arcade.draw_circle_filled(bx, by, r * 0.48, COLOR_WHITE)
-        else:  # crisp default enemy orb
+        else:
             r = b.radius * scale
             arcade.draw_circle_filled(bx, by, r + 0.8 * scale, (30, 10, 20))
             arcade.draw_circle_filled(bx, by, r, col)
             arcade.draw_circle_filled(bx, by, r * 0.48, COLOR_WHITE)
 
-    def on_draw(self) -> None:
-        self.clear()
-        scale, ox, oy = self._viewport_transform()
-        pw = LOGICAL_WIDTH * scale
-        ph = LOGICAL_HEIGHT * scale
-        biome = self.sim.schedule.biome
+    def _draw_world(self, sim: GameSimulation, scale: float, ox: float, oy: float, pw: float, ph: float) -> None:
+        biome = sim.schedule.biome
         bg_color = _hex_to_rgb(biome.palette.get("void", "#070f21"), COLOR_BG)
         star_rgb = _hex_to_rgb(biome.palette.get("stars", "#dbeafe"), (219, 234, 254))
 
@@ -785,79 +1077,77 @@ class VoidSquadronWindow(arcade.Window):
         arcade.draw_lrbt_rectangle_filled(0, self.width, 0, self.height, COLOR_LETTERBOX)
         arcade.draw_lrbt_rectangle_filled(ox, ox + pw, oy, oy + ph, bg_color)
 
-        # Deterministic multi-layer parallax background chunks (stars, planets, asteroids)
-        scroll = self.sim.background.scroll_y
+        scroll = sim.background.scroll_y
         wrap_h = LOGICAL_HEIGHT + 48.0
-        for chunk in self.sim.background.visible_chunks():
+        chunks = sim.background.visible_chunks()
+
+        # Pass 1: occasional star nebulae on deepest parallax layer
+        for chunk in chunks:
+            chunk_origin = chunk.chunk_index * 360.0
+            for neb in chunk.nebulae:
+                ny_log = (chunk_origin + neb.y - scroll * 0.14) % (LOGICAL_HEIGHT + 360.0) - 180.0
+                if -180.0 <= ny_log <= LOGICAL_HEIGHT + 180.0:
+                    nx_s, ny_s, _ = self._to_screen(neb.x, ny_log)
+                    self._draw_nebula(neb, nx_s, ny_s, scale)
+
+        # Pass 2: stars
+        for chunk in chunks:
             chunk_origin = chunk.chunk_index * 360.0
             for star in chunk.stars:
                 speed_mult = 0.25 + star.layer * 0.35
                 sy = (chunk_origin + star.y - scroll * speed_mult) % wrap_h - 24.0
                 sx_s, sy_s, _ = self._to_screen(star.x, sy)
                 col = (star_rgb[0], star_rgb[1], star_rgb[2], int(star.alpha * 255))
-                radius = max(1.0, star.size * scale * 0.95)
-                arcade.draw_circle_filled(sx_s, sy_s, radius, col)
+                arcade.draw_circle_filled(sx_s, sy_s, max(1.0, star.size * scale * 0.95), col)
 
+        # Pass 3: planets (diverse types & sizes) and shrunk rotating asteroids
+        for chunk in chunks:
+            chunk_origin = chunk.chunk_index * 360.0
             for prop in chunk.props:
                 prop_speed = 0.20 if prop.kind == "planet" else 0.55
                 py_log = (chunk_origin + prop.y - scroll * prop_speed) % (LOGICAL_HEIGHT + 240.0) - 120.0
                 if -120.0 <= py_log <= LOGICAL_HEIGHT + 120.0:
-                    ptex = self._textures.get(f"prop:{prop.kind}")
-                    if ptex:
-                        px_s, py_s, _ = self._to_screen(prop.x, py_log)
-                        size = 96.0 * prop.scale * scale
-                        arcade.draw_texture_rect(
-                            ptex,
-                            arcade.XYWH(px_s, py_s, size, size),
-                            pixelated=True,
-                        )
+                    px_s, py_s, _ = self._to_screen(prop.x, py_log)
+                    if prop.kind == "planet":
+                        self._draw_planet(prop, px_s, py_s, scale)
+                    else:
+                        atex = self._textures.get("prop:asteroid")
+                        if atex:
+                            size = 96.0 * prop.scale * scale
+                            angle = (prop.rotation + prop.spin_speed * self._elapsed) % 360.0
+                            arcade.draw_texture_rect(
+                                atex,
+                                arcade.XYWH(px_s, py_s, size, size),
+                                angle=angle,
+                                pixelated=True,
+                            )
 
-        # Pickups (scaled down to 20x20 logical -> 40x40 at 2x, proportional to 48x48 player ship)
-        for item in self.sim.pickups:
+        # Pickups (20x20 logical -> 40x40 at 2x, proportional to 48x48 player ship)
+        for item in sim.pickups:
             ix, iy, _ = self._to_screen(item.x, item.y)
             ptex = self._textures.get(f"pickup:{item.pickup_id}")
-            arcade.draw_circle_outline(
-                ix,
-                iy,
-                12.5 * scale,
-                (56, 189, 248, 125),
-                max(1, round(scale)),
-            )
+            arcade.draw_circle_outline(ix, iy, 12.5 * scale, (56, 189, 248, 125), max(1, round(scale)))
             if ptex:
-                arcade.draw_texture_rect(
-                    ptex,
-                    arcade.XYWH(ix, iy, 20 * scale, 20 * scale),
-                    pixelated=True,
-                )
+                arcade.draw_texture_rect(ptex, arcade.XYWH(ix, iy, 20 * scale, 20 * scale), pixelated=True)
             else:
                 arcade.draw_circle_filled(ix, iy, 7 * scale, COLOR_AMBER)
                 arcade.draw_circle_outline(ix, iy, 9.5 * scale, COLOR_WHITE, max(1, round(scale)))
 
-        # Player (48x48 native sprite -> 96x96 at 2x)
-        p = self.sim.player
+        # Player ship
+        p = sim.player
         px, py, _ = self._to_screen(p.x, p.y)
         tex = self._textures.get("player")
         if tex:
-            arcade.draw_texture_rect(
-                tex,
-                arcade.XYWH(px, py, 48 * scale, 48 * scale),
-                pixelated=True,
-            )
+            arcade.draw_texture_rect(tex, arcade.XYWH(px, py, 48 * scale, 48 * scale), pixelated=True)
         else:
             arcade.draw_triangle_filled(
-                px,
-                py + 16 * scale,
-                px - 14 * scale,
-                py - 14 * scale,
-                px + 14 * scale,
-                py - 14 * scale,
-                COLOR_CYAN,
+                px, py + 16 * scale, px - 14 * scale, py - 14 * scale, px + 14 * scale, py - 14 * scale, COLOR_CYAN,
             )
         if p.shield_timer > 0.0:
             arcade.draw_circle_outline(px, py, 28 * scale, COLOR_EMERALD, max(2, round(1.5 * scale)))
 
-        # Enemies & telegraphs (drawn at native pixel size x scale: 64x64->128, 128x128->256 at 2x)
-        for e in self.sim.enemies:
+        # Enemies (rotated 180 deg so all factions face downward toward the player)
+        for e in sim.enemies:
             ex, ey, _ = self._to_screen(e.x, e.y)
             if e.telegraph_timer > 0.0:
                 tx, ty, _ = self._to_screen(
@@ -873,17 +1163,12 @@ class VoidSquadronWindow(arcade.Window):
                 else:
                     w = float(etex.width) * scale
                     h = float(etex.height) * scale
-                arcade.draw_texture_rect(
-                    etex,
-                    arcade.XYWH(ex, ey, w, h),
-                    angle=180.0,
-                    pixelated=True,
-                )
+                arcade.draw_texture_rect(etex, arcade.XYWH(ex, ey, w, h), angle=180.0, pixelated=True)
             else:
                 arcade.draw_circle_filled(ex, ey, e.radius * scale, COLOR_AMBER)
 
-        # Projectiles (distinct silhouettes, colors, and ship-relative sizes)
-        for b in self.sim.projectiles:
+        # Projectiles
+        for b in sim.projectiles:
             self._draw_projectile(b, scale)
 
         # Explosion particles & expanding shockwave rings
@@ -900,29 +1185,70 @@ class VoidSquadronWindow(arcade.Window):
                 arcade.draw_circle_filled(psx, psy, rad, col)
 
         # Boss HP bar
-        boss = self.sim.active_boss
+        boss = sim.active_boss
         if boss is not None:
             bar_w = 240 * scale
             bar_h = 8 * scale
             bx0 = ox + pw * 0.5 - bar_w * 0.5
-            by0 = oy + (LOGICAL_HEIGHT - 48) * scale
+            by0 = oy + (LOGICAL_HEIGHT - 70) * scale
             ratio = max(0.0, min(1.0, boss.hp / max(1, boss.max_hp)))
             arcade.draw_lrbt_rectangle_filled(bx0, bx0 + bar_w, by0, by0 + bar_h, COLOR_HP_BG)
             arcade.draw_lrbt_rectangle_filled(bx0, bx0 + bar_w * ratio, by0, by0 + bar_h, COLOR_ROSE)
             self._boss_label.text = f"{'FLAGSHIP' if boss.is_boss else 'CARRIER'} PHASE {boss.phase}/{boss.max_phases}"
             self._boss_label.draw()
 
-        # Cached HUD text
-        ctrl_mode = "MOUSE" if self._mouse_control_enabled else "KB/PAD"
-        auto_label = "ON" if self._autofire else "OFF"
-        diff_label = DIFFICULTY_PROFILES[self.sim.difficulty].label
-        self._hud_top.text = f"SCORE {self.sim.score:07d}  x{self.sim.multiplier:.1f}  STAGE {self.sim.stage_index}"
-        self._hud_bottom.text = f"{diff_label}  LIVES {p.lives}  BOMBS {p.bombs}  AUTO {auto_label}  {ctrl_mode}"
-        self._hud_top.draw()
-        self._hud_bottom.draw()
+    def on_draw(self) -> None:
+        self.clear()
+        scale, ox, oy = self._viewport_transform()
+        pw = LOGICAL_WIDTH * scale
+        ph = LOGICAL_HEIGHT * scale
+
+        on_title_attract = self.sim.phase == GamePhase.TITLE and not self._autoplay_active
+        view_sim = self._active_sim()
+
+        self._draw_world(view_sim, scale, ox, oy, pw, ph)
+
+        # Subtle dark scrim behind title screen so attract demo pops without hiding text
+        if on_title_attract:
+            arcade.draw_lrbt_rectangle_filled(ox, ox + pw, oy, oy + ph, (3, 7, 18, 108))
+
+        # Arcade-style top score & stage header bar (sci-fi pixel font)
+        display_hi = max(self._best_score, view_sim.score if not self._autoplay_active and not on_title_attract else 0)
+        self._val_score.text = f"{view_sim.score:07d}"
+        self._val_mult.text = f"x{view_sim.multiplier:.1f}" if view_sim.multiplier > 1.0 else ""
+        self._val_stage.text = f"{view_sim.stage_index:02d}"
+        self._val_diff_hud.text = DIFFICULTY_PROFILES[view_sim.difficulty].label
+        self._val_diff_hud.color = DIFFICULTY_COLORS[view_sim.difficulty]
+        self._val_high.text = f"{display_hi:07d}"
+
+        self._lbl_score.draw()
+        self._val_score.draw()
+        if self._val_mult.text:
+            self._val_mult.draw()
+        self._lbl_stage.draw()
+        self._val_stage.draw()
+        self._val_diff_hud.draw()
+        self._lbl_high.draw()
+        self._val_high.draw()
+
+        # Icon-based lives (left) & bombs (right) + minimal status strip
+        self._draw_life_and_bomb_icons(view_sim, scale, ox, oy)
+        if self._autoplay_active:
+            self._hud_center_bottom.text = "AUTO-PLAY · ENTER PLAY · ESC MENU"
+            self._hud_center_bottom.color = COLOR_GOLD
+        elif on_title_attract:
+            self._hud_center_bottom.text = "LIVE DEMO"
+            self._hud_center_bottom.color = COLOR_CYAN
+        else:
+            ctrl_mode = "MOUSE" if self._mouse_control_enabled else "KB/PAD"
+            auto_label = "AUTO" if self._autofire else "MAN"
+            self._hud_center_bottom.text = f"{auto_label} · {ctrl_mode}"
+            self._hud_center_bottom.color = COLOR_MUTED
+        self._hud_center_bottom.draw()
 
         # State banners
-        if self.sim.phase == GamePhase.TITLE:
+        if on_title_attract:
+            self._attract_tag.draw()
             self._draw_banner(
                 "VOID SQUADRON",
                 "PRESS ENTER OR CLICK TO LAUNCH",
@@ -933,7 +1259,7 @@ class VoidSquadronWindow(arcade.Window):
             self._draw_banner("PAUSED", "PRESS P OR ESC TO RESUME", COLOR_CYAN)
         elif self.sim.phase == GamePhase.STAGE_CLEAR:
             self._draw_banner("STAGE CLEAR", f"ENTERING SECTOR {self.sim.stage_index + 1}", COLOR_EMERALD)
-        elif self.sim.phase == GamePhase.GAME_OVER:
+        elif self.sim.phase == GamePhase.GAME_OVER and not self._autoplay_active:
             self._draw_banner(
                 "GAME OVER",
                 f"SCORE {self.sim.score:07d} — ENTER OR CLICK",
@@ -942,6 +1268,16 @@ class VoidSquadronWindow(arcade.Window):
             )
 
 
-def run_game(seed: int = 1987, difficulty: str = "arcade", smoke_frames: int = 0) -> None:
-    VoidSquadronWindow(seed=seed, difficulty=difficulty, smoke_frames=smoke_frames)
+def run_game(
+    seed: int = 1987,
+    difficulty: str = "arcade",
+    smoke_frames: int = 0,
+    autoplay: bool = False,
+) -> None:
+    VoidSquadronWindow(
+        seed=seed,
+        difficulty=difficulty,
+        smoke_frames=smoke_frames,
+        autoplay=autoplay,
+    )
     arcade.run()

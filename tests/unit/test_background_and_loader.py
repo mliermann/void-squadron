@@ -42,15 +42,25 @@ def test_background_director_chunks_cache_eviction_and_biome_transition() -> Non
     bg.update(4.0, scroll_speed=150.0)
     assert bg.transition_progress == 1.0
 
-    # Ensure deterministic chunk regeneration produces planets & asteroids across chunks
-    has_planet = False
-    has_asteroid = False
-    for idx in range(40):
+    # Ensure deterministic chunk regeneration produces varied planets, rotating asteroids, and nebulae
+    planet_variants: set[str] = set()
+    planet_scales: list[float] = []
+    has_rotating_asteroid = False
+    has_nebula = False
+    for idx in range(80):
         c = bg.get_chunk(idx)
+        if c.nebulae:
+            has_nebula = True
         for p in c.props:
-            has_planet = has_planet or p.kind == "planet"
-            has_asteroid = has_asteroid or p.kind == "asteroid"
-    assert has_planet and has_asteroid
+            if p.kind == "planet":
+                planet_variants.add(p.variant)
+                planet_scales.append(p.scale)
+            elif p.kind == "asteroid":
+                has_rotating_asteroid = has_rotating_asteroid or (p.spin_speed != 0.0 and p.scale < 0.7)
+    assert len(planet_variants) >= 3
+    assert max(planet_scales) - min(planet_scales) >= 0.5
+    assert has_rotating_asteroid
+    assert has_nebula
 
 
 def test_choose_biome_for_stage_cycles_without_immediate_repeat() -> None:

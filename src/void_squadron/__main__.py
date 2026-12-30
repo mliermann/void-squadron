@@ -25,6 +25,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Run N frames then exit (used by CI smoke checks).",
     )
     parser.add_argument(
+        "--autoplay",
+        action="store_true",
+        help="Start directly in hands-free auto-play mode.",
+    )
+    parser.add_argument(
         "--headless",
         action="store_true",
         help="Run deterministic headless simulation without opening a window.",
@@ -74,6 +79,7 @@ def main(argv: list[str] | None = None) -> int:
         seed=args.seed,
         difficulty=args.difficulty,
         smoke_frames=args.smoke_frames,
+        autoplay=args.autoplay,
     )
     return 0
 
