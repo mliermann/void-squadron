@@ -3,12 +3,20 @@
 from __future__ import annotations
 
 import math
+import random
+from dataclasses import dataclass
 from pathlib import Path
 
 import arcade
 
 from void_squadron.audio.cache import SFX_NAMES, ensure_audio_cache
-from void_squadron.core.constants import FIXED_DT, LOGICAL_HEIGHT, LOGICAL_WIDTH, MAX_CATCHUP_STEPS
+from void_squadron.core.constants import (
+    FIXED_DT,
+    LOGICAL_HEIGHT,
+    LOGICAL_WIDTH,
+    MAX_CATCHUP_STEPS,
+    MAX_PARTICLES,
+)
 from void_squadron.core.events import EventKind
 from void_squadron.core.state import Difficulty, GamePhase, GameSimulation
 from void_squadron.entities import InputFrame
@@ -53,6 +61,19 @@ HUD_FONT_CHAIN: tuple[str, ...] = (
 )
 
 
+@dataclass(slots=True)
+class Particle:
+    x: float
+    y: float
+    vx: float
+    vy: float
+    size: float
+    life: float
+    max_life: float
+    color: tuple[int, int, int]
+    is_ring: bool = False
+
+
 def _hex_to_rgb(value: str, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
     cleaned = value.lstrip("#")
     if len(cleaned) != 6:
@@ -87,6 +108,8 @@ class VoidSquadronWindow(arcade.Window):
         self._mouse_target: tuple[float, float] | None = None
         self._textures: dict[str, arcade.Texture] = {}
         self._sfx: dict[str, list[arcade.Sound]] = {}
+        self._particles: list[Particle] = []
+        self._fx_rng = random.Random(seed ^ 0x5EED_CAFE)
         self._controller = None
         self._init_gamepad()
         self._init_audio()
@@ -378,6 +401,67 @@ class VoidSquadronWindow(arcade.Window):
         if button == arcade.MOUSE_BUTTON_LEFT:
             self._mouse_firing = False
 
+    def _spawn_explosion(
+        self,
+        x: float,
+        y: float,
+        count: int,
+        speed_max: float,
+        palette: tuple[tuple[int, int, int], ...],
+        ring_radius: float = 0.0,
+        life_max: float = 0.55,
+    ) -> None:
+        if len(self._particles) >= MAX_PARTICLES:
+            return
+        if ring_radius > 0.0:
+            self._particles.append(
+                Particle(
+                    x=x,
+                    y=y,
+                    vx=0.0,
+                    vy=0.0,
+                    size=ring_radius,
+                    life=0.38,
+                    max_life=0.38,
+                    color=palette[0],
+                    is_ring=True,
+                )
+            )
+        room = max(0, MAX_PARTICLES - len(self._particles))
+        for _ in range(min(count, room)):
+            angle = self._fx_rng.uniform(0.0, math.tau)
+            speed = self._fx_rng.uniform(25.0, speed_max)
+            life = self._fx_rng.uniform(life_max * 0.45, life_max)
+            self._particles.append(
+                Particle(
+                    x=x,
+                    y=y,
+                    vx=math.cos(angle) * speed,
+                    vy=math.sin(angle) * speed,
+                    size=self._fx_rng.uniform(2.0, 5.2),
+                    life=life,
+                    max_life=life,
+                    color=self._fx_rng.choice(palette),
+                )
+            )
+
+    def _update_particles(self, dt: float) -> None:
+        if not self._particles:
+            return
+        kept: list[Particle] = []
+        drag = max(0.0, 1.0 - dt * 2.8)
+        for pt in self._particles:
+            pt.life -= dt
+            if pt.life <= 0.0:
+                continue
+            if not pt.is_ring:
+                pt.x += pt.vx * dt
+                pt.y += pt.vy * dt
+                pt.vx *= drag
+                pt.vy *= drag
+            kept.append(pt)
+        self._particles = kept
+
     def on_update(self, delta_time: float) -> None:
         self._accumulator += min(delta_time, FIXED_DT * MAX_CATCHUP_STEPS)
         steps = 0
@@ -386,13 +470,34 @@ class VoidSquadronWindow(arcade.Window):
             self._accumulator -= FIXED_DT
             steps += 1
         self._drain_events()
+        self._update_particles(min(delta_time, FIXED_DT * MAX_CATCHUP_STEPS))
         self._frame_count += 1
         if self.smoke_frames and self._frame_count >= self.smoke_frames:
             self.close()
 
     def _drain_events(self) -> None:
+        fire_palette = (COLOR_WHITE, COLOR_AMBER, (251, 146, 60), COLOR_ROSE)
+        player_palette = (COLOR_WHITE, COLOR_CYAN, COLOR_AMBER, COLOR_ROSE)
+        shield_palette = (COLOR_WHITE, COLOR_EMERALD, COLOR_CYAN)
+
         for ev in self.sim.events.drain():
-            if ev.kind == EventKind.GAME_OVER:
+            if ev.kind == EventKind.ENEMY_HIT:
+                self._spawn_explosion(ev.x, ev.y, count=4, speed_max=110.0, palette=(COLOR_WHITE, COLOR_AMBER), life_max=0.22)
+            elif ev.kind == EventKind.ENEMY_DESTROYED:
+                if ev.tag == "stage_boss":
+                    self._spawn_explosion(ev.x, ev.y, count=64, speed_max=280.0, palette=fire_palette, ring_radius=92.0, life_max=0.95)
+                elif ev.tag == "mini_boss":
+                    self._spawn_explosion(ev.x, ev.y, count=36, speed_max=220.0, palette=fire_palette, ring_radius=58.0, life_max=0.72)
+                else:
+                    self._spawn_explosion(ev.x, ev.y, count=18, speed_max=165.0, palette=fire_palette, ring_radius=26.0, life_max=0.48)
+            elif ev.kind == EventKind.PLAYER_HIT:
+                self._spawn_explosion(ev.x, ev.y, count=38, speed_max=240.0, palette=player_palette, ring_radius=56.0, life_max=0.75)
+            elif ev.kind == EventKind.SHIELD_HIT:
+                self._spawn_explosion(ev.x, ev.y, count=16, speed_max=150.0, palette=shield_palette, ring_radius=32.0, life_max=0.35)
+            elif ev.kind == EventKind.BOMB_USED:
+                self._spawn_explosion(ev.x, ev.y, count=48, speed_max=320.0, palette=(COLOR_WHITE, COLOR_CYAN, COLOR_AMBER), ring_radius=190.0, life_max=0.65)
+            elif ev.kind == EventKind.GAME_OVER:
+                self._spawn_explosion(self.sim.player.x, self.sim.player.y, count=52, speed_max=260.0, palette=player_palette, ring_radius=78.0, life_max=0.9)
                 self.high_scores.record(
                     HighScoreEntry(
                         initials="ACE",
@@ -409,6 +514,7 @@ class VoidSquadronWindow(arcade.Window):
                 EventKind.PLAYER_SHOT: "laser",
                 EventKind.ENEMY_SHOT: "enemy_shot",
                 EventKind.ENEMY_DESTROYED: "explosion",
+                EventKind.PLAYER_HIT: "explosion",
                 EventKind.SHIELD_HIT: "shield_hit",
                 EventKind.PICKUP_COLLECTED: "pickup",
                 EventKind.WARNING_SIREN: "warning",
@@ -537,6 +643,19 @@ class VoidSquadronWindow(arcade.Window):
             bx, by, _ = self._to_screen(b.x, b.y)
             color = COLOR_CYAN if b.from_player else COLOR_ROSE
             arcade.draw_circle_filled(bx, by, b.radius * scale, color)
+
+        # Explosion particles & expanding shockwave rings
+        for pt in self._particles:
+            ratio = max(0.0, pt.life / pt.max_life)
+            alpha = int(ratio * 255)
+            psx, psy, _ = self._to_screen(pt.x, pt.y)
+            col = (pt.color[0], pt.color[1], pt.color[2], alpha)
+            if pt.is_ring:
+                ring_r = pt.size * (1.0 - ratio * 0.72) * scale
+                arcade.draw_circle_outline(psx, psy, max(2.0, ring_r), col, max(1, round(2.0 * scale * ratio)))
+            else:
+                rad = max(1.0, pt.size * (0.45 + 0.55 * ratio) * scale)
+                arcade.draw_circle_filled(psx, psy, rad, col)
 
         # Boss HP bar
         boss = self.sim.active_boss

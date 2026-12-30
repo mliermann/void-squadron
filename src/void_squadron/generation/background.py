@@ -71,15 +71,15 @@ class BackgroundDirector:
         rng = self._streams.chunk_rng(chunk_index)
         stars: list[StarPoint] = []
         for layer in range(max(3, self.biome.parallax_layers)):
-            count = 14 + layer * 6
+            count = 4 + layer * 2
             for _ in range(count):
                 stars.append(
                     StarPoint(
                         x=rng.uniform(0.0, LOGICAL_WIDTH),
                         y=rng.uniform(0.0, CHUNK_HEIGHT),
-                        size=1.0 + (layer * 0.45) + rng.uniform(0.0, 0.7),
+                        size=0.75 + (layer * 0.25) + rng.uniform(0.0, 0.35),
                         layer=layer,
-                        alpha=min(0.92, 0.25 + layer * 0.14 + rng.uniform(0.0, 0.15)),
+                        alpha=min(0.55, 0.14 + layer * 0.08 + rng.uniform(0.0, 0.10)),
                     )
                 )
         props: list[BackgroundProp] = []
