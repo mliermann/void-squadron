@@ -74,3 +74,5 @@ uv run pytest -m "not graphical" --cov
 - `docs/AUDIO_SYNTHESIS.md` — Offline NumPy synthesis & dynamic music stems
 - `docs/ROADMAP.md` — Honest phase and verification status
 - `docs/PLAYER_MANUAL.md` — Late-1980s arcade player manual (plain-text accessible)
+- `docs/DESIGN_IMPLEMENTATION.md` - Original agent prompt used to create this project
+- `docs/GAME_FLYER.md` - Mock arcade industry trade flyer hyping up the game

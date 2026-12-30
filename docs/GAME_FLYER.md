@@ -1,8 +1,8 @@
-# ![VOID SQUADRON logo](void_squadron_logo.png)
+# ![VOID SQUADRON logo](game_logo.png)
 
 *THE LAST LINE OF DEFENCE IS YOU.*
 
-![Void Squadron arcade poster: lone starfighter against alien armada](./void_squadron_poster.png)
+![Void Squadron arcade poster: lone starfighter against alien armada](./game_poster.png)
 
 ## THE STARS ARE BURNING. THE FLEET IS GONE. YOUR WAR BEGINS NOW.
 
