@@ -53,6 +53,16 @@ HUD_FONT_CHAIN: tuple[str, ...] = (
 )
 
 
+def _hex_to_rgb(value: str, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
+    cleaned = value.lstrip("#")
+    if len(cleaned) != 6:
+        return fallback
+    try:
+        return (int(cleaned[0:2], 16), int(cleaned[2:4], 16), int(cleaned[4:6], 16))
+    except ValueError:
+        return fallback
+
+
 class VoidSquadronWindow(arcade.Window):
     """Resizable desktop window defaulting to 2x scale (960x1440) with uniform letterboxing."""
 
@@ -82,6 +92,7 @@ class VoidSquadronWindow(arcade.Window):
         self._init_audio()
         self._load_textures()
         self._init_text_objects()
+        self._layout_text_objects()
 
     def _viewport_transform(self) -> tuple[float, float, float]:
         """Return (scale, offset_x, offset_y) keeping 480x720 aspect ratio intact."""
@@ -254,6 +265,33 @@ class VoidSquadronWindow(arcade.Window):
                 if fp.exists():
                     self._textures[f"{enemy.id}:{faction}"] = arcade.load_texture(str(fp))
 
+        # Environment props for parallax background chunks
+        asteroid_path = ASSETS_ROOT / "sprites/environment/asteroids_pngs_asteroid_01_-_base.png"
+        if asteroid_path.exists():
+            self._textures["prop:asteroid"] = arcade.load_texture(str(asteroid_path))
+
+        planet_path = ASSETS_ROOT / "sprites/environment/planets_pngs_earth-like_planet.png"
+        if planet_path.exists():
+            try:
+                sheet = arcade.load_spritesheet(str(planet_path))
+                frames = sheet.get_texture_grid(size=(96, 96), columns=1, count=1)
+                if frames:
+                    self._textures["prop:planet"] = frames[0]
+            except Exception:
+                pass
+
+        # Pickup icons (32x32 frame 0 from horizontal sprite strips)
+        for pid, spec in self.sim.content.pickups.items():
+            pp = ASSETS_ROOT / spec.sprite
+            if pp.exists():
+                try:
+                    sheet = arcade.load_spritesheet(str(pp))
+                    frames = sheet.get_texture_grid(size=(32, 32), columns=1, count=1)
+                    if frames:
+                        self._textures[f"pickup:{pid}"] = frames[0]
+                except Exception:
+                    pass
+
     def _build_input(self) -> InputFrame:
         mx = 0.0
         my = 0.0
@@ -274,7 +312,7 @@ class VoidSquadronWindow(arcade.Window):
                 dy = ty - self.sim.player.y
                 dist = math.hypot(dx, dy)
                 if dist > 6.0:
-                    gain = min(1.0, dist / 28.0)
+                    gain = min(1.0, dist / 18.0)
                     mx = (dx / dist) * gain
                     my = (dy / dist) * gain
 
@@ -397,32 +435,65 @@ class VoidSquadronWindow(arcade.Window):
         scale, ox, oy = self._viewport_transform()
         pw = LOGICAL_WIDTH * scale
         ph = LOGICAL_HEIGHT * scale
+        biome = self.sim.schedule.biome
+        bg_color = _hex_to_rgb(biome.palette.get("void", "#070f21"), COLOR_BG)
+        star_rgb = _hex_to_rgb(biome.palette.get("stars", "#dbeafe"), (219, 234, 254))
 
-        # Outer letterbox & scaled playfield background
+        # Outer letterbox & biome-tinted scaled playfield background
         arcade.draw_lrbt_rectangle_filled(0, self.width, 0, self.height, COLOR_LETTERBOX)
-        arcade.draw_lrbt_rectangle_filled(ox, ox + pw, oy, oy + ph, COLOR_BG)
+        arcade.draw_lrbt_rectangle_filled(ox, ox + pw, oy, oy + ph, bg_color)
 
-        # Deterministic scrolling star chunks
+        # Deterministic multi-layer parallax background chunks (stars, planets, asteroids)
+        scroll = self.sim.background.scroll_y
+        wrap_h = LOGICAL_HEIGHT + 48.0
         for chunk in self.sim.background.visible_chunks():
-            base_y = chunk.chunk_index * 360.0 - self.sim.background.scroll_y
+            chunk_origin = chunk.chunk_index * 360.0
             for star in chunk.stars:
-                sy = (base_y + star.y) % (LOGICAL_HEIGHT + 24.0)
+                speed_mult = 0.25 + star.layer * 0.35
+                sy = (chunk_origin + star.y - scroll * speed_mult) % wrap_h - 24.0
                 sx_s, sy_s, _ = self._to_screen(star.x, sy)
-                col = (219, 234, 254, int(star.alpha * 255))
-                arcade.draw_circle_filled(sx_s, sy_s, max(1.0, star.size * scale * 0.85), col)
+                col = (star_rgb[0], star_rgb[1], star_rgb[2], int(star.alpha * 255))
+                radius = max(1.0, star.size * scale * 0.95)
+                arcade.draw_circle_filled(sx_s, sy_s, radius, col)
 
-        # Pickups
+            for prop in chunk.props:
+                prop_speed = 0.20 if prop.kind == "planet" else 0.55
+                py_log = (chunk_origin + prop.y - scroll * prop_speed) % (LOGICAL_HEIGHT + 240.0) - 120.0
+                if -120.0 <= py_log <= LOGICAL_HEIGHT + 120.0:
+                    ptex = self._textures.get(f"prop:{prop.kind}")
+                    if ptex:
+                        px_s, py_s, _ = self._to_screen(prop.x, py_log)
+                        size = 96.0 * prop.scale * scale
+                        arcade.draw_texture_rect(
+                            ptex,
+                            arcade.XYWH(px_s, py_s, size, size),
+                            pixelated=True,
+                        )
+
+        # Pickups (real 32x32 Foozle Void sprites scaled by viewport scale)
         for item in self.sim.pickups:
             ix, iy, _ = self._to_screen(item.x, item.y)
-            arcade.draw_circle_filled(ix, iy, 10 * scale, COLOR_AMBER)
-            arcade.draw_circle_outline(ix, iy, 13 * scale, COLOR_WHITE, max(1, round(scale)))
+            ptex = self._textures.get(f"pickup:{item.pickup_id}")
+            if ptex:
+                arcade.draw_texture_rect(
+                    ptex,
+                    arcade.XYWH(ix, iy, 32 * scale, 32 * scale),
+                    pixelated=True,
+                )
+            else:
+                arcade.draw_circle_filled(ix, iy, 10 * scale, COLOR_AMBER)
+                arcade.draw_circle_outline(ix, iy, 13 * scale, COLOR_WHITE, max(1, round(scale)))
 
-        # Player
+        # Player (48x48 native sprite -> 96x96 at 2x)
         p = self.sim.player
         px, py, _ = self._to_screen(p.x, p.y)
         tex = self._textures.get("player")
         if tex:
-            arcade.draw_texture_rect(tex, arcade.XYWH(px, py, 48 * scale, 48 * scale))
+            arcade.draw_texture_rect(
+                tex,
+                arcade.XYWH(px, py, 48 * scale, 48 * scale),
+                pixelated=True,
+            )
         else:
             arcade.draw_triangle_filled(
                 px,
@@ -434,9 +505,9 @@ class VoidSquadronWindow(arcade.Window):
                 COLOR_CYAN,
             )
         if p.shield_timer > 0.0:
-            arcade.draw_circle_outline(px, py, 26 * scale, COLOR_EMERALD, max(2, round(1.5 * scale)))
+            arcade.draw_circle_outline(px, py, 28 * scale, COLOR_EMERALD, max(2, round(1.5 * scale)))
 
-        # Enemies and telegraph warnings
+        # Enemies & telegraphs (drawn at native pixel size x scale: 64x64->128, 128x128->256 at 2x)
         for e in self.sim.enemies:
             ex, ey, _ = self._to_screen(e.x, e.y)
             if e.telegraph_timer > 0.0:
@@ -446,9 +517,18 @@ class VoidSquadronWindow(arcade.Window):
                 )
                 arcade.draw_line(ex, ey, tx, ty, (244, 63, 94, 190), max(1, round(1.5 * scale)))
             etex = self._textures.get(f"{e.archetype_id}:{e.faction}")
-            size = e.radius * 2.2 * scale
             if etex:
-                arcade.draw_texture_rect(etex, arcade.XYWH(ex, ey, size, size))
+                if e.archetype_id == "swarm_drone":
+                    w = 40.0 * scale
+                    h = 40.0 * scale
+                else:
+                    w = float(etex.width) * scale
+                    h = float(etex.height) * scale
+                arcade.draw_texture_rect(
+                    etex,
+                    arcade.XYWH(ex, ey, w, h),
+                    pixelated=True,
+                )
             else:
                 arcade.draw_circle_filled(ex, ey, e.radius * scale, COLOR_AMBER)
 
