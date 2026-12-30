@@ -92,6 +92,7 @@ class ProjectileEntity:
     homing: bool = False
     is_mine: bool = False
     color: str = "#38bdf8"
+    kind: str = "orb"
     ttl: float = 5.0
     hit_ids: set[int] = field(default_factory=set)
 

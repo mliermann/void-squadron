@@ -77,7 +77,14 @@ def build_enemy_projectiles(
     spd = 155.0 * difficulty_speed_scale
     out: list[ProjectileEntity] = []
 
-    def make(angle: float, speed: float, color: str = "#fb7185", radius: float = 5.0, mine: bool = False) -> ProjectileEntity:
+    def make(
+        angle: float,
+        speed: float,
+        color: str = "#fb7185",
+        radius: float = 3.6,
+        mine: bool = False,
+        kind: str = "orb",
+    ) -> ProjectileEntity:
         vx = math.cos(angle) * speed
         vy = math.sin(angle) * speed
         return ProjectileEntity(
@@ -92,17 +99,18 @@ def build_enemy_projectiles(
             from_player=False,
             is_mine=mine,
             color=color,
+            kind=kind,
             ttl=8.0 if mine else 6.0,
         )
 
     if pat == "aimed_single":
-        out.append(make(aim, spd))
+        out.append(make(aim, spd, "#fb7185", radius=3.6, kind="orb"))
     elif pat == "aimed_volley":
         for offset in (-0.14, 0.14):
-            out.append(make(aim + offset, spd * 1.05, "#f59e0b"))
+            out.append(make(aim + offset, spd * 1.05, "#f59e0b", radius=3.4, kind="dart"))
     elif pat == "fan_three":
         for offset in (-0.34, 0.0, 0.34):
-            out.append(make(-math.pi / 2 + offset, spd * 0.95, "#34d399"))
+            out.append(make(-math.pi / 2 + offset, spd * 0.95, "#34d399", radius=3.8, kind="diamond"))
     elif pat == "radial_ring":
         count = 10
         base = enemy.age * 0.45
@@ -111,25 +119,27 @@ def build_enemy_projectiles(
             if i == int(enemy.age) % count:
                 continue
             angle = base + (math.tau * i) / count
-            out.append(make(angle, spd * 0.82, "#fb923c"))
+            out.append(make(angle, spd * 0.82, "#fb923c", radius=4.4, kind="plasma"))
     elif pat == "telegraphed_beam":
         # Fast narrow lance along pre-warned telegraph angle
         for mult in (1.55, 1.72, 1.9):
-            out.append(make(enemy.telegraph_angle, spd * mult, "#f43f5e", radius=4.5))
+            out.append(make(enemy.telegraph_angle, spd * mult, "#f43f5e", radius=3.2, kind="lance"))
     elif pat == "drop_mine":
-        out.append(make(-math.pi / 2, 22.0, "#facc15", radius=9.0, mine=True))
+        out.append(make(-math.pi / 2, 22.0, "#facc15", radius=7.5, mine=True, kind="mine"))
     elif pat == "spiral_alternating":
         arms = 4
         spin = enemy.age * 1.75 * (1 if int(enemy.age) % 2 == 0 else -1)
         for i in range(arms):
-            out.append(make(spin + i * (math.tau / arms), spd * 0.92, "#e879f9"))
+            out.append(make(spin + i * (math.tau / arms), spd * 0.92, "#e879f9", radius=4.0, kind="star"))
     elif pat == "alternating_lanes":
-        # Mini-boss alternating sweeping lanes + aimed center dart
+        # Mini-boss alternating sweeping lanes + aimed center torpedo
         lane_shift = 0.25 if int(enemy.age * 1.3) % 2 == 0 else -0.25
         for off in (-0.6, -0.2, 0.2, 0.6):
-            out.append(make(-math.pi / 2 + off + lane_shift * 0.4, spd * 0.92, "#fb7185", radius=5.5))
+            out.append(
+                make(-math.pi / 2 + off + lane_shift * 0.4, spd * 0.92, "#fb7185", radius=4.2, kind="torpedo")
+            )
         if enemy.phase >= 2:
-            out.append(make(aim, spd * 1.2, "#facc15", radius=6.0))
+            out.append(make(aim, spd * 1.2, "#facc15", radius=4.6, kind="lance"))
     elif pat == "rotating_spiral":
         # Stage boss escalating cleanly across phases 1..4 with bounded count
         count = 6 + min(enemy.phase, 4) * 2
@@ -138,8 +148,8 @@ def build_enemy_projectiles(
             # Maintain readable dodge gap every revolution
             if i in (0, count // 2) and enemy.phase < 3:
                 continue
-            out.append(make(spin + i * (math.tau / count), spd * 0.88, "#f43f5e", radius=5.5))
+            out.append(make(spin + i * (math.tau / count), spd * 0.88, "#f43f5e", radius=4.4, kind="plasma"))
         if enemy.phase >= 3:
-            out.append(make(aim, spd * 1.15, "#facc15", radius=6.5))
+            out.append(make(aim, spd * 1.15, "#facc15", radius=5.0, kind="lance"))
 
     return out

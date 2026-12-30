@@ -36,10 +36,11 @@ def fire_player_weapons(player: PlayerState, dt: float) -> list[ProjectileEntity
                         prev_y=player.y + 18.0,
                         vx=math.cos(angle) * spd,
                         vy=math.sin(angle) * spd,
-                        radius=5.0,
+                        radius=3.8,
                         damage=10 + tier,
                         from_player=True,
                         color="#f59e0b",
+                        kind="spread",
                     )
                 )
         elif w == "rapid_pulse":
@@ -54,10 +55,11 @@ def fire_player_weapons(player: PlayerState, dt: float) -> list[ProjectileEntity
                         prev_y=player.y + 18.0,
                         vx=0.0,
                         vy=640.0,
-                        radius=4.0,
+                        radius=2.8,
                         damage=7 + tier,
                         from_player=True,
                         color="#22d3ee",
+                        kind="pulse",
                     )
                 )
         elif w == "piercing_beam":
@@ -72,11 +74,12 @@ def fire_player_weapons(player: PlayerState, dt: float) -> list[ProjectileEntity
                         prev_y=player.y + 22.0,
                         vx=0.0,
                         vy=720.0,
-                        radius=6.0 + tier,
+                        radius=4.5 + tier * 0.45,
                         damage=22 + tier * 5,
                         from_player=True,
                         piercing=True,
                         color="#e879f9",
+                        kind="beam",
                     )
                 )
         else:  # primary_laser
@@ -98,10 +101,11 @@ def fire_player_weapons(player: PlayerState, dt: float) -> list[ProjectileEntity
                         prev_y=player.y + 18.0,
                         vx=0.0,
                         vy=610.0,
-                        radius=4.5,
+                        radius=3.2,
                         damage=11 + tier * 2,
                         from_player=True,
                         color="#38bdf8",
+                        kind="laser",
                     )
                 )
 
@@ -117,11 +121,12 @@ def fire_player_weapons(player: PlayerState, dt: float) -> list[ProjectileEntity
                     prev_y=player.y + 10.0,
                     vx=ox * 1.4,
                     vy=280.0,
-                    radius=6.0,
+                    radius=4.5,
                     damage=18 + player.missile_tier * 5,
                     from_player=True,
                     homing=True,
                     color="#fb7185",
+                    kind="missile",
                 )
             )
 

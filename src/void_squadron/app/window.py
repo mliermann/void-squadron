@@ -19,7 +19,7 @@ from void_squadron.core.constants import (
 )
 from void_squadron.core.events import EventKind
 from void_squadron.core.state import Difficulty, GamePhase, GameSimulation
-from void_squadron.entities import InputFrame
+from void_squadron.entities import InputFrame, ProjectileEntity
 from void_squadron.persistence.store import (
     HighScoreEntry,
     load_high_scores,
@@ -536,6 +536,95 @@ class VoidSquadronWindow(arcade.Window):
         self._banner_sub.draw()
         self._banner_hint.draw()
 
+    def _draw_projectile(self, b: ProjectileEntity, scale: float) -> None:
+        """Render diverse rotated bullet silhouettes proportioned to the 48x48 player ship."""
+        bx, by, _ = self._to_screen(b.x, b.y)
+        col = _hex_to_rgb(b.color, COLOR_CYAN if b.from_player else COLOR_ROSE)
+        angle = math.atan2(b.vy, b.vx)
+        ca, sa = math.cos(angle), math.sin(angle)
+        nx, ny = -sa, ca  # perpendicular unit vector
+        kind = b.kind
+
+        def draw_elongated(half_len: float, half_w: float, core_color: tuple[int, int, int] = COLOR_WHITE) -> None:
+            hl = half_len * scale
+            hw = half_w * scale
+            pts_outer = (
+                (bx + ca * hl, by + sa * hl),
+                (bx + nx * hw, by + ny * hw),
+                (bx - ca * hl, by - sa * hl),
+                (bx - nx * hw, by - ny * hw),
+            )
+            arcade.draw_polygon_filled(pts_outer, col)
+            chl, chw = hl * 0.62, hw * 0.45
+            pts_core = (
+                (bx + ca * chl, by + sa * chl),
+                (bx + nx * chw, by + ny * chw),
+                (bx - ca * chl, by - sa * chl),
+                (bx - nx * chw, by - ny * chw),
+            )
+            arcade.draw_polygon_filled(pts_core, core_color)
+
+        if kind == "laser":
+            draw_elongated(7.5, 2.0)
+        elif kind == "pulse":
+            draw_elongated(5.5, 1.5)
+        elif kind == "spread":
+            draw_elongated(5.0, 2.8)
+        elif kind == "beam":
+            draw_elongated(13.0, 3.0 + max(0.0, b.radius - 4.5) * 0.6)
+        elif kind == "missile":
+            # Mini homing rocket with glowing exhaust tail
+            hl = 6.5 * scale
+            hw = 2.6 * scale
+            arcade.draw_circle_filled(
+                bx - ca * (hl + 2.0 * scale),
+                by - sa * (hl + 2.0 * scale),
+                2.2 * scale,
+                COLOR_AMBER,
+            )
+            nose = (bx + ca * hl, by + sa * hl)
+            left = (bx - ca * hl * 0.8 + nx * hw, by - sa * hl * 0.8 + ny * hw)
+            right = (bx - ca * hl * 0.8 - nx * hw, by - sa * hl * 0.8 - ny * hw)
+            arcade.draw_triangle_filled(nose[0], nose[1], left[0], left[1], right[0], right[1], col)
+            arcade.draw_circle_filled(bx + ca * hl * 0.25, by + sa * hl * 0.25, 1.3 * scale, COLOR_WHITE)
+        elif kind == "lance":
+            draw_elongated(10.5, 2.2)
+        elif kind == "dart":
+            draw_elongated(6.0, 2.1)
+        elif kind == "diamond":
+            draw_elongated(4.8, 3.2)
+        elif kind == "torpedo":
+            draw_elongated(7.2, 3.1, COLOR_AMBER)
+        elif kind == "star":
+            r = 4.6 * scale
+            spin = (b.ttl * 9.0) % math.tau
+            for off in (0.0, math.pi * 0.5):
+                a = spin + off
+                x1, y1 = bx + math.cos(a) * r, by + math.sin(a) * r
+                x2, y2 = bx - math.cos(a) * r, by - math.sin(a) * r
+                arcade.draw_line(x1, y1, x2, y2, col, max(1.5, 1.8 * scale))
+            arcade.draw_circle_filled(bx, by, 2.1 * scale, COLOR_WHITE)
+        elif kind == "mine":
+            r = b.radius * scale
+            for i in range(4):
+                a = (i * math.pi * 0.25) + b.ttl * 1.4
+                dx, dy = math.cos(a) * (r + 2.8 * scale), math.sin(a) * (r + 2.8 * scale)
+                arcade.draw_line(bx - dx, by - dy, bx + dx, by + dy, COLOR_ROSE, max(1, round(scale)))
+            arcade.draw_circle_filled(bx, by, r, (55, 25, 15))
+            arcade.draw_circle_outline(bx, by, r, col, max(1.5, round(1.5 * scale)))
+            pulse_r = (2.2 + 1.1 * abs(math.sin(b.ttl * 7.0))) * scale
+            arcade.draw_circle_filled(bx, by, pulse_r, COLOR_ROSE)
+        elif kind == "plasma":
+            r = b.radius * scale
+            arcade.draw_circle_filled(bx, by, r, col)
+            arcade.draw_circle_outline(bx, by, r + 1.0 * scale, COLOR_WHITE, max(1, round(0.75 * scale)))
+            arcade.draw_circle_filled(bx, by, r * 0.48, COLOR_WHITE)
+        else:  # crisp default enemy orb
+            r = b.radius * scale
+            arcade.draw_circle_filled(bx, by, r + 0.8 * scale, (30, 10, 20))
+            arcade.draw_circle_filled(bx, by, r, col)
+            arcade.draw_circle_filled(bx, by, r * 0.48, COLOR_WHITE)
+
     def on_draw(self) -> None:
         self.clear()
         scale, ox, oy = self._viewport_transform()
@@ -576,19 +665,26 @@ class VoidSquadronWindow(arcade.Window):
                             pixelated=True,
                         )
 
-        # Pickups (real 32x32 Foozle Void sprites scaled by viewport scale)
+        # Pickups (scaled down to 20x20 logical -> 40x40 at 2x, proportional to 48x48 player ship)
         for item in self.sim.pickups:
             ix, iy, _ = self._to_screen(item.x, item.y)
             ptex = self._textures.get(f"pickup:{item.pickup_id}")
+            arcade.draw_circle_outline(
+                ix,
+                iy,
+                12.5 * scale,
+                (56, 189, 248, 125),
+                max(1, round(scale)),
+            )
             if ptex:
                 arcade.draw_texture_rect(
                     ptex,
-                    arcade.XYWH(ix, iy, 32 * scale, 32 * scale),
+                    arcade.XYWH(ix, iy, 20 * scale, 20 * scale),
                     pixelated=True,
                 )
             else:
-                arcade.draw_circle_filled(ix, iy, 10 * scale, COLOR_AMBER)
-                arcade.draw_circle_outline(ix, iy, 13 * scale, COLOR_WHITE, max(1, round(scale)))
+                arcade.draw_circle_filled(ix, iy, 7 * scale, COLOR_AMBER)
+                arcade.draw_circle_outline(ix, iy, 9.5 * scale, COLOR_WHITE, max(1, round(scale)))
 
         # Player (48x48 native sprite -> 96x96 at 2x)
         p = self.sim.player
@@ -638,11 +734,9 @@ class VoidSquadronWindow(arcade.Window):
             else:
                 arcade.draw_circle_filled(ex, ey, e.radius * scale, COLOR_AMBER)
 
-        # Projectiles
+        # Projectiles (distinct silhouettes, colors, and ship-relative sizes)
         for b in self.sim.projectiles:
-            bx, by, _ = self._to_screen(b.x, b.y)
-            color = COLOR_CYAN if b.from_player else COLOR_ROSE
-            arcade.draw_circle_filled(bx, by, b.radius * scale, color)
+            self._draw_projectile(b, scale)
 
         # Explosion particles & expanding shockwave rings
         for pt in self._particles:
