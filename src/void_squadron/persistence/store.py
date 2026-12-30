@@ -67,10 +67,16 @@ class HighScoreBoard:
     version: int = SAVE_VERSION
     entries: list[HighScoreEntry] = field(default_factory=list)
 
-    def record(self, entry: HighScoreEntry, limit: int = 10) -> None:
+    def record(self, entry: HighScoreEntry, limit: int = 30) -> None:
         self.entries.append(entry)
         self.entries.sort(key=lambda e: e.score, reverse=True)
         self.entries = self.entries[:limit]
+
+    def top_for_difficulty(self, difficulty: str | None = None, limit: int = 10) -> list[HighScoreEntry]:
+        if not difficulty:
+            return self.entries[:limit]
+        filtered = [e for e in self.entries if e.difficulty == difficulty]
+        return filtered[:limit]
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,7 +151,7 @@ def load_high_scores(data_dir: Path | None = None) -> HighScoreBoard:
         ]
         board = HighScoreBoard(version=SAVE_VERSION, entries=entries)
         board.entries.sort(key=lambda e: e.score, reverse=True)
-        board.entries = board.entries[:10]
+        board.entries = board.entries[:30]
         return board
     except (OSError, ValueError, TypeError):
         return HighScoreBoard()

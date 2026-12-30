@@ -8,7 +8,9 @@ from dataclasses import asdict, dataclass
 from enum import Enum
 
 from void_squadron.core.constants import (
+    EXTRA_LIFE_REPEAT_STEP,
     EXTRA_LIFE_SCORE_INTERVAL,
+    EXTRA_LIFE_THRESHOLDS,
     FIXED_DT,
     LOGICAL_HEIGHT,
     LOGICAL_WIDTH,
@@ -17,6 +19,14 @@ from void_squadron.core.constants import (
     MAX_ENEMY_BULLETS,
     MAX_LIVES,
     MAX_PLAYER_BULLETS,
+    MINE_BLAST_MAX_DAMAGE,
+    MINE_BLAST_MIN_DAMAGE,
+    MINE_BLAST_RADIUS,
+    MINE_CHAIN_DELAY_SECONDS,
+    MINE_FADE_SECONDS,
+    MINE_OUTCOME_FADE_PROB,
+    MINE_OUTCOME_IMPLODE_PROB,
+    MINE_PRIME_SECONDS,
     PLAYER_BASE_SPEED,
     PLAYER_FOCUS_MULTIPLIER,
     PLAYER_HITBOX_RADIUS,
@@ -92,9 +102,9 @@ DIFFICULTY_PROFILES: dict[Difficulty, DifficultyProfile] = {
     Difficulty.CASUAL: DifficultyProfile(
         label="CASUAL",
         tagline="EXTRA LIFE & BOMB · SLOWER SHOTS",
-        bullet_speed=0.80,
-        fire_cooldown_scale=1.20,
-        enemy_speed_scale=0.90,
+        bullet_speed=0.76,
+        fire_cooldown_scale=1.28,
+        enemy_speed_scale=0.88,
         starting_lives=STARTING_LIVES + 1,
         starting_bombs=STARTING_BOMBS + 1,
     ),
@@ -110,8 +120,8 @@ DIFFICULTY_PROFILES: dict[Difficulty, DifficultyProfile] = {
     Difficulty.VETERAN: DifficultyProfile(
         label="VETERAN",
         tagline="HEAVY SWARMS · FASTER FIRE · TOUGHER FOES",
-        bullet_speed=1.24,
-        fire_cooldown_scale=0.76,
+        bullet_speed=1.28,
+        fire_cooldown_scale=0.75,
         enemy_speed_scale=1.14,
         starting_lives=STARTING_LIVES,
         starting_bombs=STARTING_BOMBS,
@@ -144,8 +154,9 @@ class GameSimulation:
         self.score: int = 0
         self.combo: int = 0
         self.combo_timer: float = 0.0
-        self.next_extra_life: int = EXTRA_LIFE_SCORE_INTERVAL
-        self.kills_since_drop: int = 0
+        self._extra_life_index: int = 0
+        self.next_extra_life: int = self._compute_next_extra_life()
+        self.kills_since_drop: float = 0.0
         self.next_entity_id: int = 1
         self.screen_shake: float = 0.0
         self.boss_spawned: bool = False
@@ -155,11 +166,17 @@ class GameSimulation:
         self._enemy_bullet_cap_drops: int = 0
         self._player_bullet_cap_drops: int = 0
         self._shield_aura_blocked: int = 0
+        self._pickup_overflow_count: int = 0
+        self._wave_fast_forward_ticks: int = 0
+        self._weapon_damage: dict[str, int] = {}
+        self._empty_playfield_time: float = 0.0
         self._stage_start_tick: int = 0
         self._stage_start_score: int = 0
         self._stage_hits: int = 0
         self._stage_bombs: int = 0
         self._stage_extra_lives: int = 0
+        self._stage_extra_life_awarded: bool = False
+        self._stage_wave_fast_forward_ticks: int = 0
         self._stage_samples: int = 0
         self._stage_downtime_samples: int = 0
 
@@ -176,6 +193,14 @@ class GameSimulation:
         )
         self._spawn_cursor: int = 0
         self.background = BackgroundDirector(self.streams, self.schedule.biome)
+
+    def _compute_next_extra_life(self) -> int:
+        thresholds = EXTRA_LIFE_THRESHOLDS.get(self.difficulty.value, (EXTRA_LIFE_SCORE_INTERVAL,))
+        if self._extra_life_index < len(thresholds):
+            return thresholds[self._extra_life_index]
+        repeat_step = EXTRA_LIFE_REPEAT_STEP.get(self.difficulty.value, EXTRA_LIFE_SCORE_INTERVAL)
+        extra_steps = self._extra_life_index - len(thresholds) + 1
+        return thresholds[-1] + extra_steps * repeat_step
 
     def set_difficulty(self, difficulty: Difficulty) -> None:
         self.difficulty = difficulty
@@ -216,14 +241,19 @@ class GameSimulation:
         self.score = 0
         self.combo = 0
         self.combo_timer = 0.0
-        self.next_extra_life = EXTRA_LIFE_SCORE_INTERVAL
-        self.kills_since_drop = 0
+        self._extra_life_index = 0
+        self.next_extra_life = self._compute_next_extra_life()
+        self.kills_since_drop = 0.0
         self.next_entity_id = 1
         self.screen_shake = 0.0
         self._enemy_cap_drops = 0
         self._enemy_bullet_cap_drops = 0
         self._player_bullet_cap_drops = 0
         self._shield_aura_blocked = 0
+        self._pickup_overflow_count = 0
+        self._wave_fast_forward_ticks = 0
+        self._weapon_damage = {}
+        self._empty_playfield_time = 0.0
         self.player = PlayerState(
             lives=profile.starting_lives,
             bombs=profile.starting_bombs,
@@ -270,6 +300,9 @@ class GameSimulation:
         self._stage_hits = 0
         self._stage_bombs = 0
         self._stage_extra_lives = 0
+        self._stage_extra_life_awarded = False
+        self._stage_wave_fast_forward_ticks = 0
+        self._empty_playfield_time = 0.0
         self._stage_samples = 0
         self._stage_downtime_samples = 0
         self.player.hit_this_stage = False
@@ -330,7 +363,7 @@ class GameSimulation:
             if self.combo_timer <= 0.0:
                 self.combo = 0
 
-        self._process_spawns()
+        self._process_spawns(dt)
         self._update_player(inp, dt)
         self._update_enemies(dt)
         self._update_projectiles(dt)
@@ -398,7 +431,7 @@ class GameSimulation:
             downtime=is_downtime,
         )
 
-    def _process_spawns(self) -> None:
+    def _process_spawns(self, dt: float = FIXED_DT) -> None:
         while self._spawn_cursor < len(self.schedule.events):
             ev = self.schedule.events[self._spawn_cursor]
             if ev.trigger_time > self.stage_time:
@@ -408,6 +441,39 @@ class GameSimulation:
             else:
                 self._enemy_cap_drops += 1
             self._spawn_cursor += 1
+
+        if (
+            len(self.enemies) == 0
+            and self._spawn_cursor < len(self.schedule.events)
+            and self.stage_time >= 3.0
+        ):
+            next_ev = self.schedule.events[self._spawn_cursor]
+            if not (next_ev.is_boss or next_ev.is_mini_boss):
+                self._empty_playfield_time += dt
+                empty_threshold = 0.9 if self.difficulty == Difficulty.VETERAN else 1.2
+                if (
+                    self._empty_playfield_time >= empty_threshold
+                    and next_ev.trigger_time - self.stage_time > 0.35
+                ):
+                    target_t = next_ev.trigger_time - 0.35
+                    skipped_ticks = max(0, int(round((target_t - self.stage_time) / FIXED_DT)))
+                    self._wave_fast_forward_ticks += skipped_ticks
+                    self._stage_wave_fast_forward_ticks += skipped_ticks
+                    self.stage_time = target_t
+                    self._empty_playfield_time = 0.0
+                    while self._spawn_cursor < len(self.schedule.events):
+                        ev = self.schedule.events[self._spawn_cursor]
+                        if ev.trigger_time > self.stage_time:
+                            break
+                        if len(self.enemies) < MAX_ENEMIES or ev.is_boss or ev.is_mini_boss:
+                            self._spawn_enemy(ev)
+                        else:
+                            self._enemy_cap_drops += 1
+                        self._spawn_cursor += 1
+            else:
+                self._empty_playfield_time = 0.0
+        else:
+            self._empty_playfield_time = 0.0
 
     def _spawn_enemy(self, ev: SpawnEvent) -> None:
         arch = self.content.enemies[ev.archetype_id]
@@ -542,9 +608,10 @@ class GameSimulation:
         targets = [e for e in self.enemies if -20.0 <= e.y <= LOGICAL_HEIGHT + 24.0]
         kills_before = len(self.enemies)
         for enemy in targets:
+            raw = 140 if enemy.is_boss or enemy.is_mini_boss else 999
             self._damage_enemy(
                 enemy,
-                140 if enemy.is_boss or enemy.is_mini_boss else 999,
+                self._apply_enemy_mitigation(enemy, raw),
                 weapon_source="bomb",
             )
         kills = max(0, kills_before - len(self.enemies))
@@ -576,6 +643,8 @@ class GameSimulation:
         enemy_bullets = sum(1 for b in self.projectiles if not b.from_player)
 
         for e in list(self.enemies):
+            if e.phase_armor_timer > 0.0:
+                e.phase_armor_timer = max(0.0, e.phase_armor_timer - dt)
             update_enemy_position(e, dt, self.player.x)
             escaped_bottom = e.y < -80.0 and not (e.is_boss or e.is_mini_boss)
             escaped_top = e.age > 3.0 and e.y > LOGICAL_HEIGHT + 80.0 and not (e.is_boss or e.is_mini_boss)
@@ -622,7 +691,8 @@ class GameSimulation:
                 continue
 
             e.fire_timer -= dt
-            if e.fire_timer <= 0.0 and e.y < LOGICAL_HEIGHT - 16.0 and e.y > 140.0:
+            min_fire_y = 230.0 if e.fire_pattern == "aimed_volley" else 140.0
+            if e.fire_timer <= 0.0 and e.y < LOGICAL_HEIGHT - 16.0 and e.y > min_fire_y:
                 e.fire_timer = e.fire_cooldown
                 arch = self.content.enemies[e.archetype_id]
                 if arch.telegraph_seconds > 0.0 and e.fire_pattern == "telegraphed_beam":
@@ -656,10 +726,10 @@ class GameSimulation:
     def _update_projectiles(self, dt: float) -> None:
         visible_enemies = [e for e in self.enemies if -20.0 <= e.y <= LOGICAL_HEIGHT - 8.0]
         surviving: list[ProjectileEntity] = []
+        exploding_mines: list[ProjectileEntity] = []
         for b in self.projectiles:
             b.prev_x = b.x
             b.prev_y = b.y
-            b.ttl -= dt
             if b.homing and b.from_player and visible_enemies:
                 target = min(visible_enemies, key=lambda e: distance(b.x, b.y, e.x, e.y))
                 desired = math.atan2(target.y - b.y, target.x - b.x)
@@ -669,13 +739,149 @@ class GameSimulation:
             b.x += b.vx * dt
             b.y += b.vy * dt
             max_y = LOGICAL_HEIGHT + 16.0 if b.from_player else LOGICAL_HEIGHT + 40.0
-            if (
-                b.ttl > 0.0
-                and -30.0 <= b.x <= LOGICAL_WIDTH + 30.0
-                and -30.0 <= b.y <= max_y
-            ):
-                surviving.append(b)
+            in_bounds = -30.0 <= b.x <= LOGICAL_WIDTH + 30.0 and -30.0 <= b.y <= max_y
+            if not in_bounds:
+                continue
+
+            if b.is_mine:
+                if b.mine_state == "armed":
+                    b.ttl -= dt
+                    if b.ttl > 0.0:
+                        surviving.append(b)
+                    else:
+                        fate = self.streams.encounters.random()
+                        if fate < MINE_OUTCOME_FADE_PROB:
+                            b.mine_state = "fading"
+                            b.mine_timer = MINE_FADE_SECONDS
+                            b.vx *= 0.25
+                            b.vy *= 0.25
+                            surviving.append(b)
+                            if self.recorder is not None:
+                                self.recorder.record_event(
+                                    "mine_expired", self.tick, outcome="fade", x=round(b.x, 1), y=round(b.y, 1)
+                                )
+                        elif fate < MINE_OUTCOME_FADE_PROB + MINE_OUTCOME_IMPLODE_PROB:
+                            self.events.emit(
+                                GameEvent(
+                                    EventKind.MINE_IMPLODED,
+                                    self.tick,
+                                    b.x,
+                                    b.y,
+                                    value=max(1, int(round(b.radius))),
+                                )
+                            )
+                            if self.recorder is not None:
+                                self.recorder.record_event(
+                                    "mine_expired", self.tick, outcome="implode", x=round(b.x, 1), y=round(b.y, 1)
+                                )
+                        else:
+                            b.mine_state = "priming"
+                            b.mine_timer = MINE_PRIME_SECONDS
+                            b.vx = 0.0
+                            b.vy = 0.0
+                            surviving.append(b)
+                            if self.recorder is not None:
+                                self.recorder.record_event(
+                                    "mine_expired",
+                                    self.tick,
+                                    outcome="prime_explode",
+                                    x=round(b.x, 1),
+                                    y=round(b.y, 1),
+                                )
+                elif b.mine_state == "fading":
+                    b.mine_timer -= dt
+                    if b.mine_timer > 0.0:
+                        surviving.append(b)
+                elif b.mine_state == "priming":
+                    b.mine_timer -= dt
+                    if b.mine_timer > 0.0:
+                        surviving.append(b)
+                    else:
+                        b.mine_state = "exploded"
+                        exploding_mines.append(b)
+            else:
+                b.ttl -= dt
+                if b.ttl > 0.0:
+                    surviving.append(b)
+
         self.projectiles = surviving
+        if exploding_mines:
+            self._detonate_mines(exploding_mines)
+
+    def _detonate_mines(self, mines: list[ProjectileEntity]) -> None:
+        p = self.player
+        blast_r = MINE_BLAST_RADIUS
+        for mine in mines:
+            enemies_hit = 0
+            for e in list(self.enemies):
+                if e not in self.enemies:
+                    continue
+                dist = distance(mine.x, mine.y, e.x, e.y)
+                if dist <= blast_r + e.radius:
+                    edge_dist = max(0.0, dist - e.radius)
+                    falloff = max(0.0, 1.0 - edge_dist / blast_r)
+                    raw_dmg = int(
+                        round(MINE_BLAST_MIN_DAMAGE + (MINE_BLAST_MAX_DAMAGE - MINE_BLAST_MIN_DAMAGE) * falloff)
+                    )
+                    dmg = self._apply_enemy_mitigation(e, raw_dmg)
+                    self._damage_enemy(e, dmg, weapon_source="mine_blast")
+                    enemies_hit += 1
+
+            player_hit = False
+            if distance(mine.x, mine.y, p.x, p.y) <= blast_r + PLAYER_HITBOX_RADIUS:
+                lives_before = p.lives
+                shield_before = p.shield_timer
+                self._handle_player_hit(
+                    cause="mine_blast",
+                    source_archetype=mine.source_archetype or "mine_layer",
+                    source_pattern="mine_blast",
+                    source_phase=mine.source_phase,
+                    bullet_kind="mine_blast",
+                    bullet_age=max(0, self.tick - mine.spawn_tick),
+                )
+                player_hit = p.lives < lives_before or (shield_before > 0.0 and p.shield_timer == 0.0)
+
+            chained = 0
+            for other in self.projectiles:
+                if not other.is_mine or other.mine_state == "exploded":
+                    continue
+                if distance(mine.x, mine.y, other.x, other.y) <= blast_r + other.radius:
+                    if other.mine_state != "priming":
+                        other.mine_state = "priming"
+                        other.mine_timer = MINE_CHAIN_DELAY_SECONDS
+                        other.vx = 0.0
+                        other.vy = 0.0
+                        other.mine_chain_depth = max(other.mine_chain_depth, mine.mine_chain_depth + 1)
+                        chained += 1
+                    elif other.mine_timer > MINE_CHAIN_DELAY_SECONDS:
+                        other.mine_timer = MINE_CHAIN_DELAY_SECONDS
+                        other.mine_chain_depth = max(other.mine_chain_depth, mine.mine_chain_depth + 1)
+                        chained += 1
+
+            self.screen_shake = max(self.screen_shake, 4.5)
+            self.events.emit(
+                GameEvent(
+                    EventKind.MINE_EXPLODED,
+                    self.tick,
+                    mine.x,
+                    mine.y,
+                    value=int(round(blast_r)),
+                    tag=str(mine.mine_chain_depth),
+                )
+            )
+            if self.recorder is not None:
+                self.recorder.record_event(
+                    "mine_exploded",
+                    self.tick,
+                    stage=self.stage_index,
+                    x=round(mine.x, 1),
+                    y=round(mine.y, 1),
+                    blast_radius=blast_r,
+                    chain_depth=mine.mine_chain_depth,
+                    enemies_hit=enemies_hit,
+                    player_hit=player_hit,
+                    mines_chained=chained,
+                )
 
     def _resolve_collisions(self) -> None:
         p = self.player
@@ -691,16 +897,14 @@ class GameSimulation:
                     if e.y > LOGICAL_HEIGHT - 8.0 or e.y < -20.0:
                         continue
                     if swept_circle_hit(b.prev_x, b.prev_y, b.x, b.y, b.radius, e.x, e.y, e.radius):
-                        if e.shielded:
-                            dmg = max(1, b.damage // 2)
-                            self._shield_aura_blocked += max(0, b.damage - dmg)
-                        else:
-                            dmg = b.damage
+                        dmg = self._apply_enemy_mitigation(e, b.damage)
                         self._damage_enemy(e, dmg, weapon_source=b.source_weapon or b.kind)
                         b.hit_ids.add(e.entity_id)
                         if not b.piercing:
                             consumed = True
                             break
+            elif b.is_mine and b.mine_state == "fading":
+                pass  # Disarmed mines fading out of existence are inert
             else:
                 if swept_circle_hit(
                     b.prev_x, b.prev_y, b.x, b.y, b.radius, p.x, p.y, PLAYER_HITBOX_RADIUS
@@ -746,9 +950,22 @@ class GameSimulation:
                     bullet_age=max(0, self.tick - e.spawn_tick),
                 )
 
+    def _apply_enemy_mitigation(self, enemy: EnemyEntity, raw_dmg: int) -> int:
+        dmg = raw_dmg
+        if enemy.shielded:
+            mitigated = max(1, int(round(dmg * 0.65)))
+            self._shield_aura_blocked += max(0, dmg - mitigated)
+            dmg = mitigated
+        if enemy.phase_armor_timer > 0.0:
+            dmg = max(1, int(round(dmg * 0.25)))
+        return dmg
+
     def _damage_enemy(self, enemy: EnemyEntity, dmg: int, *, weapon_source: str = "") -> None:
         if enemy not in self.enemies:
             return
+        actual_dmg = max(0, min(enemy.hp, dmg))
+        if weapon_source and actual_dmg > 0:
+            self._weapon_damage[weapon_source] = self._weapon_damage.get(weapon_source, 0) + actual_dmg
         enemy.hp -= dmg
         enemy.damage_taken += dmg
         # Advance destructible boss components cleanly alongside HP
@@ -764,6 +981,7 @@ class GameSimulation:
             new_phase = min(enemy.max_phases, 1 + int((1.0 - ratio) * enemy.max_phases))
             if new_phase > enemy.phase:
                 enemy.phase = new_phase
+                enemy.phase_armor_timer = 0.75
                 self.events.emit(
                     GameEvent(EventKind.BOSS_PHASE, self.tick, enemy.x, enemy.y, value=new_phase)
                 )
@@ -796,6 +1014,7 @@ class GameSimulation:
             bombs=self._stage_bombs,
             extra_lives=self._stage_extra_lives,
             downtime_pct=downtime_pct,
+            wave_fast_forward_ticks=self._stage_wave_fast_forward_ticks,
         )
 
     def _destroy_enemy(self, enemy: EnemyEntity, *, weapon_source: str = "") -> None:
@@ -805,28 +1024,35 @@ class GameSimulation:
         gained = int(round(enemy.score_value * self.multiplier))
         self.score += gained
         if self.score >= self.next_extra_life:
-            self.player.lives = min(MAX_LIVES, self.player.lives + 1)
-            self._stage_extra_lives += 1
-            self.next_extra_life += EXTRA_LIFE_SCORE_INTERVAL
-            self.events.emit(GameEvent(EventKind.EXTRA_LIFE, self.tick, self.player.x, self.player.y))
-            if self.recorder is not None:
-                self.recorder.record_event(
-                    "extra_life",
-                    self.tick,
-                    stage=self.stage_index,
-                    score=self.score,
-                    lives=self.player.lives,
-                )
+            if not self._stage_extra_life_awarded:
+                self.player.lives = min(MAX_LIVES, self.player.lives + 1)
+                self._stage_extra_life_awarded = True
+                self._stage_extra_lives += 1
+                self.events.emit(GameEvent(EventKind.EXTRA_LIFE, self.tick, self.player.x, self.player.y))
+                if self.recorder is not None:
+                    self.recorder.record_event(
+                        "extra_life",
+                        self.tick,
+                        stage=self.stage_index,
+                        score=self.score,
+                        lives=self.player.lives,
+                        threshold=self.next_extra_life,
+                    )
+            while self.score >= self.next_extra_life:
+                self._extra_life_index += 1
+                self.next_extra_life = self._compute_next_extra_life()
 
-        self.kills_since_drop += 1
+        self.kills_since_drop += 0.5 if enemy.archetype_id == "swarm_drone" else 1.0
+        drop_chance = 0.08 if self.difficulty == Difficulty.VETERAN else 0.105
         drop_id = choose_drop(
             self.content.pickups,
             self.streams.drops,
             self.kills_since_drop,
             force_drop=(enemy.is_boss or enemy.is_mini_boss),
+            base_chance=drop_chance,
         )
         if drop_id:
-            self.kills_since_drop = 0
+            self.kills_since_drop = 0.0
             self.pickups.append(PickupEntity(x=enemy.x, y=enemy.y, vy=-78.0, pickup_id=drop_id))
             if self.recorder is not None:
                 self.recorder.record_event(
@@ -861,6 +1087,9 @@ class GameSimulation:
             self.screen_shake = 10.0
             if not self.player.hit_this_stage:
                 self.score += 5000
+            bomb_bonus = self.player.bombs * 1000
+            if bomb_bonus > 0:
+                self.score += bomb_bonus
             self.events.emit(GameEvent(EventKind.BOSS_DEFEATED, self.tick, enemy.x, enemy.y))
             self.events.emit(GameEvent(EventKind.STAGE_CLEAR, self.tick, value=self.stage_index))
             if self.recorder is not None:
@@ -870,6 +1099,7 @@ class GameSimulation:
                     stage=self.stage_index,
                     score=self.score,
                     flawless=not self.player.hit_this_stage,
+                    bomb_bonus=bomb_bonus,
                 )
                 self._emit_stage_summary(cleared=True)
             self.phase = GamePhase.STAGE_CLEAR
@@ -926,7 +1156,8 @@ class GameSimulation:
         p.lives -= 1
         self._stage_hits += 1
         p.hit_this_stage = True
-        p.primary_tier = max(1, p.primary_tier - 1)  # Lose at most one weapon tier on death
+        if self.stage_index >= 2 or p.primary_tier >= 3:
+            p.primary_tier = max(1, p.primary_tier - 1)  # Spare Tier 2 from Stage 1 early-death snowballing
         self.combo = 0
         self.screen_shake = 9.0
         self.events.emit(GameEvent(EventKind.PLAYER_HIT, self.tick, p.x, p.y))
@@ -966,6 +1197,9 @@ class GameSimulation:
                     player_bullet_cap_drops=self._player_bullet_cap_drops,
                     shield_aura_blocked_damage=self._shield_aura_blocked,
                     pickups_left_on_screen=len(self.pickups),
+                    pickup_overflow_count=self._pickup_overflow_count,
+                    wave_fast_forward_ticks=self._wave_fast_forward_ticks,
+                    weapon_damage=dict(self._weapon_damage),
                 )
                 self.recorder.finalize(
                     ticks=self.tick,
@@ -1011,24 +1245,51 @@ class GameSimulation:
         spec = self.content.pickups.get(pickup_id)
         if spec is None:
             return
+        is_overflow = False
         if spec.kind == "weapon":
             if p.primary_weapon == pickup_id:
-                p.primary_tier = min(spec.max_tier, p.primary_tier + 1)
+                if p.primary_tier >= spec.max_tier:
+                    is_overflow = True
+                else:
+                    p.primary_tier = min(spec.max_tier, p.primary_tier + 1)
             else:
                 p.primary_weapon = pickup_id
                 p.primary_tier = max(1, min(spec.max_tier, p.primary_tier))
         elif pickup_id == "homing_missiles":
-            p.missile_tier = min(spec.max_tier, p.missile_tier + 1)
+            if p.missile_tier >= spec.max_tier:
+                is_overflow = True
+            else:
+                p.missile_tier = min(spec.max_tier, p.missile_tier + 1)
         elif pickup_id == "shield":
             p.shield_timer = spec.duration_seconds
         elif pickup_id == "bomb":
-            p.bombs = min(MAX_BOMBS, p.bombs + 1)
+            if p.bombs >= MAX_BOMBS:
+                is_overflow = True
+            else:
+                p.bombs = min(MAX_BOMBS, p.bombs + 1)
         elif pickup_id == "speed_boost":
             p.speed_timer = spec.duration_seconds
         elif pickup_id == "score_bonus":
             self.score += int(round(1000 * self.multiplier))
         elif pickup_id == "repair_life":
-            p.lives = min(MAX_LIVES, p.lives + 1)
+            if p.lives >= MAX_LIVES:
+                is_overflow = True
+            else:
+                p.lives = min(MAX_LIVES, p.lives + 1)
+
+        if is_overflow:
+            bonus = int(round(500 * self.multiplier))
+            self.score += bonus
+            self._pickup_overflow_count += 1
+            if self.recorder is not None:
+                self.recorder.record_event(
+                    "pickup_overflow",
+                    self.tick,
+                    stage=self.stage_index,
+                    pickup_id=pickup_id,
+                    bonus=bonus,
+                )
+
         self.events.emit(GameEvent(EventKind.PICKUP_COLLECTED, self.tick, p.x, p.y, tag=pickup_id))
         if self.recorder is not None:
             self.recorder.record_event("pickup_collected", self.tick, pickup_id=pickup_id)
@@ -1047,6 +1308,9 @@ class GameSimulation:
             player_bullet_cap_drops=self._player_bullet_cap_drops,
             shield_aura_blocked_damage=self._shield_aura_blocked,
             pickups_left_on_screen=len(self.pickups),
+            pickup_overflow_count=self._pickup_overflow_count,
+            wave_fast_forward_ticks=self._wave_fast_forward_ticks,
+            weapon_damage=dict(self._weapon_damage),
         )
         self.recorder.finalize(
             ticks=self.tick,

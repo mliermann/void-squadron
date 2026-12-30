@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from void_squadron.core.constants import LOGICAL_WIDTH, PLAYER_BASE_SPEED, SAFE_MARGIN_X
+from void_squadron.core.constants import LOGICAL_WIDTH, MINE_BLAST_RADIUS, PLAYER_BASE_SPEED, SAFE_MARGIN_X
 from void_squadron.entities import InputFrame, ProjectileEntity
 
 TELEMETRY_SCHEMA_VERSION = 2
@@ -51,7 +51,7 @@ def compute_threat_metrics(
     lane_w = usable_w / num_lanes
 
     for b in projectiles:
-        if b.from_player:
+        if b.from_player or (b.is_mine and b.mine_state == "fading"):
             continue
         dx = b.x - player_x
         dy = b.y - player_y
@@ -60,6 +60,20 @@ def compute_threat_metrics(
             b120 += 1
             if dist <= 60.0:
                 b60 += 1
+
+        if b.is_mine and b.mine_state == "priming":
+            blast_pad = MINE_BLAST_RADIUS + player_radius + 4.0
+            if dist <= blast_pad + 8.0:
+                t_blast = max(0.01, b.mine_timer)
+                if t_blast <= lookahead_s and (min_tti is None or t_blast < min_tti):
+                    min_tti = t_blast
+            if abs(dy) <= blast_pad:
+                horiz_reach = math.sqrt(max(0.0, blast_pad * blast_pad - dy * dy))
+                for idx in range(num_lanes):
+                    lane_center = SAFE_MARGIN_X + (idx + 0.5) * lane_w
+                    if abs(b.x - lane_center) <= lane_w * 0.5 + horiz_reach:
+                        blocked[idx] = True
+            continue
 
         # Predict shortest time-to-impact against player's current position
         rel_vx = b.vx

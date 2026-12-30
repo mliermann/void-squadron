@@ -18,6 +18,9 @@ from void_squadron.core.constants import (
     MAX_LIVES,
     MAX_BOMBS,
     MAX_PARTICLES,
+    MINE_BLAST_RADIUS,
+    MINE_FADE_SECONDS,
+    MINE_PRIME_SECONDS,
     PLAYER_HITBOX_RADIUS,
     SAFE_MARGIN_X,
 )
@@ -125,6 +128,7 @@ class Particle:
     max_life: float
     color: tuple[int, int, int]
     is_ring: bool = False
+    is_implosion: bool = False
 
 
 def _hex_to_rgb(value: str, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
@@ -862,6 +866,53 @@ class VoidSquadronWindow(arcade.Window):
                 )
             )
 
+    def _spawn_implosion(
+        self,
+        x: float,
+        y: float,
+        radius: float,
+        count: int = 16,
+    ) -> None:
+        if len(self._particles) >= MAX_PARTICLES:
+            return
+        implode_life = 0.34
+        self._particles.append(
+            Particle(
+                x=x,
+                y=y,
+                vx=0.0,
+                vy=0.0,
+                size=radius,
+                life=implode_life,
+                max_life=implode_life,
+                color=COLOR_GOLD,
+                is_ring=True,
+                is_implosion=True,
+            )
+        )
+        palette = (COLOR_WHITE, COLOR_GOLD, COLOR_ROSE, COLOR_CYAN)
+        room = max(0, MAX_PARTICLES - len(self._particles))
+        spawn_n = min(count, room)
+        for idx in range(spawn_n):
+            angle = (idx / max(1, spawn_n)) * math.tau + self._fx_rng.uniform(-0.12, 0.12)
+            life = self._fx_rng.uniform(0.24, 0.36)
+            speed = radius / life
+            sx = x + math.cos(angle) * radius
+            sy = y + math.sin(angle) * radius
+            self._particles.append(
+                Particle(
+                    x=sx,
+                    y=sy,
+                    vx=-math.cos(angle) * speed,
+                    vy=-math.sin(angle) * speed,
+                    size=self._fx_rng.uniform(2.0, 3.6),
+                    life=life,
+                    max_life=life,
+                    color=self._fx_rng.choice(palette),
+                    is_implosion=True,
+                )
+            )
+
     def _update_particles(self, dt: float) -> None:
         if not self._particles:
             return
@@ -874,8 +925,9 @@ class VoidSquadronWindow(arcade.Window):
             if not pt.is_ring:
                 pt.x += pt.vx * dt
                 pt.y += pt.vy * dt
-                pt.vx *= drag
-                pt.vy *= drag
+                if not pt.is_implosion:
+                    pt.vx *= drag
+                    pt.vy *= drag
             kept.append(pt)
         self._particles = kept
 
@@ -964,6 +1016,10 @@ class VoidSquadronWindow(arcade.Window):
                 self._spawn_explosion(ev.x, ev.y, count=16, speed_max=150.0, palette=shield_palette, ring_radius=32.0, life_max=0.35)
             elif ev.kind == EventKind.BOMB_USED:
                 self._spawn_explosion(ev.x, ev.y, count=48, speed_max=320.0, palette=(COLOR_WHITE, COLOR_CYAN, COLOR_AMBER), ring_radius=190.0, life_max=0.65)
+            elif ev.kind == EventKind.MINE_IMPLODED:
+                self._spawn_implosion(ev.x, ev.y, radius=max(8.0, float(ev.value)))
+            elif ev.kind == EventKind.MINE_EXPLODED:
+                self._spawn_explosion(ev.x, ev.y, count=26, speed_max=220.0, palette=fire_palette, ring_radius=float(ev.value or MINE_BLAST_RADIUS), life_max=0.52)
             elif ev.kind == EventKind.GAME_OVER:
                 self._spawn_explosion(sim.player.x, sim.player.y, count=52, speed_max=260.0, palette=player_palette, ring_radius=78.0, life_max=0.9)
                 if self._replay_bundle is not None:
@@ -988,6 +1044,7 @@ class VoidSquadronWindow(arcade.Window):
                 EventKind.PLAYER_SHOT: "laser",
                 EventKind.ENEMY_SHOT: "enemy_shot",
                 EventKind.ENEMY_DESTROYED: "explosion",
+                EventKind.MINE_EXPLODED: "explosion",
                 EventKind.PLAYER_HIT: "explosion",
                 EventKind.SHIELD_HIT: "shield_hit",
                 EventKind.PICKUP_COLLECTED: "pickup",
@@ -1265,14 +1322,31 @@ class VoidSquadronWindow(arcade.Window):
             arcade.draw_circle_filled(bx, by, 2.1 * scale, COLOR_WHITE)
         elif kind == "mine":
             r = b.radius * scale
+            fade = (
+                max(0.0, min(1.0, b.mine_timer / max(0.05, MINE_FADE_SECONDS)))
+                if b.mine_state == "fading"
+                else 1.0
+            )
+            alpha = int(round(255 * fade))
+            if b.mine_state == "priming":
+                prime_prog = 1.0 - max(0.0, min(1.0, b.mine_timer / max(0.05, MINE_PRIME_SECONDS)))
+                danger_r = MINE_BLAST_RADIUS * scale
+                danger_alpha = int(75 + 95 * abs(math.sin(prime_prog * 18.0)))
+                arcade.draw_circle_outline(
+                    bx, by, danger_r, (COLOR_ROSE[0], COLOR_ROSE[1], COLOR_ROSE[2], danger_alpha), max(1, round(1.4 * scale))
+                )
             for i in range(4):
                 a = (i * math.pi * 0.25) + b.ttl * 1.4
                 dx, dy = math.cos(a) * (r + 2.8 * scale), math.sin(a) * (r + 2.8 * scale)
-                arcade.draw_line(bx - dx, by - dy, bx + dx, by + dy, COLOR_ROSE, max(1, round(scale)))
-            arcade.draw_circle_filled(bx, by, r, (55, 25, 15))
-            arcade.draw_circle_outline(bx, by, r, col, max(1.5, round(1.5 * scale)))
-            pulse_r = (2.2 + 1.1 * abs(math.sin(b.ttl * 7.0))) * scale
-            arcade.draw_circle_filled(bx, by, pulse_r, COLOR_ROSE)
+                arcade.draw_line(
+                    bx - dx, by - dy, bx + dx, by + dy,
+                    (COLOR_ROSE[0], COLOR_ROSE[1], COLOR_ROSE[2], alpha), max(1, round(scale)),
+                )
+            arcade.draw_circle_filled(bx, by, r, (55, 25, 15, alpha))
+            arcade.draw_circle_outline(bx, by, r, (col[0], col[1], col[2], alpha), max(1.5, round(1.5 * scale)))
+            pulse_r = (2.2 + 1.1 * abs(math.sin((b.mine_timer if b.mine_state == "priming" else b.ttl) * 14.0))) * scale
+            core_col = COLOR_WHITE if (b.mine_state == "priming" and int(b.mine_timer * 24) % 2 == 0) else COLOR_ROSE
+            arcade.draw_circle_filled(bx, by, pulse_r, (core_col[0], core_col[1], core_col[2], alpha))
         elif kind == "plasma":
             r = b.radius * scale
             arcade.draw_circle_filled(bx, by, r, col)
@@ -1417,15 +1491,15 @@ class VoidSquadronWindow(arcade.Window):
         for b in sim.projectiles:
             self._draw_projectile(b, scale)
 
-        # Explosion particles & expanding shockwave rings
+        # Explosion & implosion particles and shockwave rings
         for pt in self._particles:
             ratio = max(0.0, pt.life / pt.max_life)
             alpha = int(ratio * 255)
             psx, psy, _ = self._to_screen(pt.x, pt.y)
             col = (pt.color[0], pt.color[1], pt.color[2], alpha)
             if pt.is_ring:
-                ring_r = pt.size * (1.0 - ratio * 0.72) * scale
-                arcade.draw_circle_outline(psx, psy, max(2.0, ring_r), col, max(1, round(2.0 * scale * ratio)))
+                ring_r = (pt.size * ratio * scale) if pt.is_implosion else (pt.size * (1.0 - ratio * 0.72) * scale)
+                arcade.draw_circle_outline(psx, psy, max(1.5, ring_r), col, max(1, round(2.0 * scale * ratio)))
             else:
                 rad = max(1.0, pt.size * (0.45 + 0.55 * ratio) * scale)
                 arcade.draw_circle_filled(psx, psy, rad, col)

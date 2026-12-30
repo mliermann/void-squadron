@@ -11,6 +11,7 @@ from typing import Any
 from void_squadron.core.constants import (
     LOGICAL_HEIGHT,
     LOGICAL_WIDTH,
+    MINE_BLAST_RADIUS,
     PLAYER_HITBOX_RADIUS,
     SAFE_MARGIN_BOTTOM,
     SAFE_MARGIN_X,
@@ -120,12 +121,18 @@ def _compute_raw_decision(
 
     # 1. Evade incoming enemy projectiles using velocity-based closest approach
     for b in sim.projectiles:
-        if b.from_player:
+        if b.from_player or (b.is_mine and b.mine_state == "fading"):
             continue
         dx = p.x - b.x
         dy = p.y - b.y
         dist = math.hypot(dx, dy)
-        if dist > policy.threat_radius + 25.0 or dist < 1e-3:
+        is_priming_mine = b.is_mine and b.mine_state == "priming"
+        eff_threat_r = (
+            max(policy.threat_radius, MINE_BLAST_RADIUS + 26.0)
+            if is_priming_mine
+            else policy.threat_radius
+        )
+        if dist > eff_threat_r + 25.0 or dist < 1e-3:
             continue
 
         # Predict closest point over lookahead window
@@ -144,7 +151,7 @@ def _compute_raw_decision(
             eff_dy = dy
             eff_dist = dist
 
-        if eff_dist > policy.threat_radius or eff_dist < 1e-3:
+        if eff_dist > eff_threat_r or eff_dist < 1e-3:
             continue
 
         dot = b.vx * dx + b.vy * dy
@@ -163,8 +170,8 @@ def _compute_raw_decision(
                 emergency_bomb = True
                 reason = "trapped_bomb"
 
-        weight = ((policy.threat_radius - eff_dist) / max(1.0, policy.threat_radius)) ** 2 * (
-            3.7 if b.is_mine else 3.2
+        weight = ((eff_threat_r - eff_dist) / max(1.0, eff_threat_r)) ** 2 * (
+            4.2 if is_priming_mine else (3.7 if b.is_mine else 3.2)
         )
         danger_score += weight
         if weight > top_threat_weight:

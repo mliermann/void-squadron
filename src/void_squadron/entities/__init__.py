@@ -77,6 +77,7 @@ class EnemyEntity:
     components: list[BossComponent] = field(default_factory=list)
     spawn_tick: int = 0
     damage_taken: int = 0
+    phase_armor_timer: float = 0.0
 
 
 @dataclass(slots=True)
@@ -104,6 +105,9 @@ class ProjectileEntity:
     spawn_tick: int = 0
     near_missed: bool = False
     source_weapon: str = ""
+    mine_state: str = "armed"
+    mine_timer: float = 0.0
+    mine_chain_depth: int = 0
 
 
 @dataclass(slots=True)

@@ -135,6 +135,7 @@ def analyze_directory(
     arch_escapes_bottom: Counter[str] = Counter()
     arch_ttk: dict[str, list[float]] = defaultdict(list)
     weapon_kills: Counter[str] = Counter()
+    weapon_damage: Counter[str] = Counter()
     pickup_stats: dict[str, Counter[str]] = defaultdict(Counter)
     by_stage: dict[tuple[str, int], dict[str, Any]] = defaultdict(
         lambda: {"samples": 0, "downtime": 0, "hits": 0, "deaths": 0, "dur_s": [], "score_delta": []}
@@ -185,6 +186,8 @@ def analyze_directory(
     total_extra_lives = 0
     total_pickups_spawned = 0
     total_pickups_collected = 0
+    total_pickup_overflows = 0
+    total_wave_ff_ticks = 0
     total_spawns = 0
 
     for fp in files:
@@ -276,6 +279,12 @@ def analyze_directory(
                 enemy_bullet_cap_drops += int(ev.get("enemy_bullet_cap_drops", 0))
                 player_bullet_cap_drops += int(ev.get("player_bullet_cap_drops", 0))
                 shield_aura_blocked += int(ev.get("shield_aura_blocked_damage", 0))
+                total_pickup_overflows += int(ev.get("pickup_overflow_count", 0))
+                total_wave_ff_ticks += int(ev.get("wave_fast_forward_ticks", 0))
+                wdmg = ev.get("weapon_damage")
+                if isinstance(wdmg, dict):
+                    for wname, val in wdmg.items():
+                        weapon_damage[str(wname)] += int(val)
             elif kind == "stage_summary":
                 st = int(ev.get("stage", 1))
                 if st in (1, 2):
@@ -559,6 +568,8 @@ def analyze_directory(
             "shield_aura_blocked_damage": shield_aura_blocked,
             "pickup_spawned": total_pickups_spawned,
             "pickup_collected": total_pickups_collected,
+            "pickup_overflow_count": total_pickup_overflows,
+            "wave_fast_forward_s": round(total_wave_ff_ticks / TICKS_PER_SECOND, 1),
             "pickup_collect_pct": round((total_pickups_collected / max(1, total_pickups_spawned)) * 100.0, 1)
             if total_pickups_spawned
             else 0.0,
@@ -573,6 +584,7 @@ def analyze_directory(
         "lethality": lethality_rows,
         "enemies": enemy_rows,
         "weapon_kills": dict(weapon_kills.most_common()),
+        "weapon_damage": dict(weapon_damage.most_common()),
         "pickups": {
             pid: {
                 "spawned": c["spawned"],
@@ -603,7 +615,12 @@ def build_diff(baseline: dict[str, Any], candidate: dict[str, Any]) -> list[dict
         ("bombs_per_run", "Bombs / Run"),
         ("avg_bomb_kills", "Avg Kills / Bomb"),
         ("downtime_pct", "Downtime %"),
+        ("wave_fast_forward_s", "Wave Fast-Forward Skipped (s)"),
+        ("extra_lives_earned", "Extra Lives Earned"),
+        ("pickup_spawned", "Pickups Spawned"),
+        ("pickup_overflow_count", "Pickup Overflows"),
         ("stage_boss_mean_ttk_s", "Stage Boss Mean TTK (s)"),
+        ("mini_boss_mean_ttk_s", "Mini-Boss Mean TTK (s)"),
         ("peak_enemies", "Peak Enemies"),
         ("peak_enemy_bullets", "Peak Enemy Bullets"),
         ("pickup_collect_pct", "Pickup Collect %"),
@@ -646,11 +663,13 @@ def format_markdown(report: dict[str, Any], diff_rows: list[dict[str, Any]] | No
         f"- **Cap drops (enemy / e_bullet / p_bullet)**: {ov['enemy_cap_drops']} / "
         f"{ov['enemy_bullet_cap_drops']} / {ov['player_bullet_cap_drops']}",
         f"- **Shield aura blocked damage**: {ov['shield_aura_blocked_damage']} | "
-        f"**Extra lives**: {ov['extra_lives_earned']} | **Rolls**: {ov['rolls_used']}",
+        f"**Extra lives**: {ov['extra_lives_earned']} | **Rolls**: {ov['rolls_used']} | "
+        f"**Wave FF skipped**: {ov.get('wave_fast_forward_s', 0.0)}s",
         f"- **Bombs used**: {ov['bombs_used']} ({ov['bombs_per_run']}/run, "
         f"avg {ov['avg_bomb_kills']} kills & {ov['avg_bomb_bullets']} bullets cleared)",
         f"- **Boss TTK (mean)**: stage boss {ov['stage_boss_mean_ttk_s']}s | mini-boss {ov['mini_boss_mean_ttk_s']}s",
-        f"- **Pickups collected**: {ov['pickup_collected']}/{ov['pickup_spawned']} ({ov['pickup_collect_pct']}%)",
+        f"- **Pickups collected**: {ov['pickup_collected']}/{ov['pickup_spawned']} ({ov['pickup_collect_pct']}%) | "
+        f"**Overflows**: {ov.get('pickup_overflow_count', 0)}",
         f"- **Avg file size**: telemetry `{ov['avg_telemetry_kb']} KB` | replay `{ov['avg_replay_kb']} KB`",
         "",
     ]
@@ -740,11 +759,31 @@ def format_markdown(report: dict[str, Any], diff_rows: list[dict[str, Any]] | No
         )
     lines.append("")
 
-    if report["weapon_kills"]:
-        lines.extend(["## Weapon Kill Attribution", "", "| Weapon | Kills | Share % |", "|---|---:|---:|"])
-        tot_wk = max(1, sum(report["weapon_kills"].values()))
-        for wname, cnt in report["weapon_kills"].items():
-            lines.append(f"| {wname} | {cnt} | {cnt / tot_wk * 100:.1f} |")
+    if report["weapon_kills"] or report.get("weapon_damage"):
+        wdmg_map = report.get("weapon_damage", {})
+        wkill_map = report["weapon_kills"]
+        all_weapons = sorted(
+            set(wkill_map) | set(wdmg_map),
+            key=lambda w: (wkill_map.get(w, 0), wdmg_map.get(w, 0)),
+            reverse=True,
+        )
+        tot_wk = max(1, sum(wkill_map.values()))
+        tot_wd = max(1, sum(wdmg_map.values()))
+        lines.extend(
+            [
+                "## Weapon Kill & Damage Attribution",
+                "",
+                "| Weapon | Kills | Kill % | Damage | Damage % |",
+                "|---|---:|---:|---:|---:|",
+            ]
+        )
+        for wname in all_weapons:
+            cnt = wkill_map.get(wname, 0)
+            dmg_v = wdmg_map.get(wname, 0)
+            dmg_pct = f"{dmg_v / tot_wd * 100:.1f}" if wdmg_map else "-"
+            lines.append(
+                f"| {wname} | {cnt} | {cnt / tot_wk * 100:.1f} | {dmg_v} | {dmg_pct} |"
+            )
         lines.append("")
 
     lines.append("## Spatial Heatmaps (6×8 playfield bins)")

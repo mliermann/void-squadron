@@ -27,7 +27,7 @@
       "radius": 20,
       "threatCost": 2,
       "firePattern": "aimed_volley",
-      "fireCooldown": 2.0,
+      "fireCooldown": 2.4,
       "movement": "swoop_retreat",
       "factionSprites": {
         "klaed": "sprites/klaed/kla_ed_base_pngs_kla_ed_-_fighter_-_base.png",
@@ -96,7 +96,7 @@
       "radius": 24,
       "threatCost": 4,
       "firePattern": "fan_three",
-      "fireCooldown": 2.9,
+      "fireCooldown": 3.7,
       "movement": "escort_hover",
       "auraRadius": 110,
       "factionSprites": {
@@ -114,7 +114,7 @@
       "radius": 22,
       "threatCost": 3,
       "firePattern": "drop_mine",
-      "fireCooldown": 2.2,
+      "fireCooldown": 1.7,
       "movement": "diagonal_sweep",
       "factionSprites": {
         "klaed": "sprites/klaed/kla_ed_base_pngs_kla_ed_-_torpedo_ship_-_base.png",
@@ -142,7 +142,7 @@
     {
       "id": "mini_boss",
       "name": "Turret Carrier",
-      "hp": 620,
+      "hp": 820,
       "speed": 48,
       "score": 3200,
       "radius": 44,
@@ -162,7 +162,7 @@
     {
       "id": "stage_boss",
       "name": "Dreadnought Flagship",
-      "hp": 1450,
+      "hp": 2050,
       "speed": 42,
       "score": 10000,
       "radius": 52,

@@ -32,5 +32,26 @@ PLAYER_INVULN_SECONDS: float = 0.85
 RESPAWN_INVULN_SECONDS: float = 2.0
 ROLL_DURATION_SECONDS: float = 0.42
 ROLL_COOLDOWN_SECONDS: float = 1.25
-EXTRA_LIFE_SCORE_INTERVAL: int = 50_000
-PITY_TIMER_KILLS: int = 14
+EXTRA_LIFE_SCORE_INTERVAL: int = 100_000
+EXTRA_LIFE_THRESHOLDS: dict[str, tuple[int, ...]] = {
+    "casual": (75_000, 175_000, 325_000, 550_000),
+    "arcade": (100_000, 250_000, 500_000, 850_000),
+    "veteran": (220_000, 520_000, 950_000, 1_500_000),
+}
+EXTRA_LIFE_REPEAT_STEP: dict[str, int] = {
+    "casual": 250_000,
+    "arcade": 400_000,
+    "veteran": 650_000,
+}
+PITY_TIMER_KILLS: int = 16
+
+# Untriggered mine expiry & chain-reaction blast parameters
+MINE_BLAST_RADIUS: float = 84.0
+MINE_BLAST_MAX_DAMAGE: int = 55
+MINE_BLAST_MIN_DAMAGE: int = 18
+MINE_FADE_SECONDS: float = 0.55
+MINE_PRIME_SECONDS: float = 0.45
+MINE_CHAIN_DELAY_SECONDS: float = 0.22
+MINE_OUTCOME_FADE_PROB: float = 0.40
+MINE_OUTCOME_IMPLODE_PROB: float = 0.30
+

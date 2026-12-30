@@ -32,9 +32,9 @@ def update_enemy_position(enemy: EnemyEntity, dt: float, player_x: float) -> Non
         elif t > 7.5:
             enemy.y += enemy.speed * 0.9 * dt
     elif mv == "escort_hover":
-        if enemy.y > 490.0 and t < 10.5:
+        if enemy.y > 490.0 and t < 8.5:
             enemy.y -= enemy.speed * dt
-        elif t >= 10.5:
+        elif t >= 8.5:
             enemy.y += enemy.speed * 0.85 * dt
         else:
             enemy.x = enemy.origin_x + math.sin(t * 1.1) * 58.0
@@ -119,8 +119,8 @@ def build_enemy_projectiles(
         for offset in (-0.14, 0.14):
             out.append(make(aim + offset, spd * 1.05, "#f59e0b", radius=3.4, kind="dart"))
     elif pat == "fan_three":
-        for offset in (-0.34, 0.0, 0.34):
-            out.append(make(-math.pi / 2 + offset, spd * 0.95, "#34d399", radius=3.8, kind="diamond"))
+        for offset in (-0.42, 0.0, 0.42):
+            out.append(make(-math.pi / 2 + offset, spd * 0.88, "#34d399", radius=3.8, kind="diamond"))
     elif pat == "radial_ring":
         count = 10
         base = enemy.age * 0.45
@@ -135,21 +135,22 @@ def build_enemy_projectiles(
         for mult in (1.55, 1.72, 1.9):
             out.append(make(enemy.telegraph_angle, spd * mult, "#f43f5e", radius=3.2, kind="lance"))
     elif pat == "drop_mine":
-        out.append(make(-math.pi / 2, 22.0, "#facc15", radius=7.5, mine=True, kind="mine"))
+        mine_angle = -math.pi / 2 + math.sin(enemy.age * 2.4) * 0.45
+        out.append(make(mine_angle, 46.0, "#facc15", radius=9.5, mine=True, kind="mine"))
     elif pat == "spiral_alternating":
         arms = 4
-        spin = enemy.age * 1.75 * (1 if int(enemy.age) % 2 == 0 else -1)
+        spin = enemy.age * 1.95 * (1 if int(enemy.age) % 2 == 0 else -1)
         for i in range(arms):
-            out.append(make(spin + i * (math.tau / arms), spd * 0.92, "#e879f9", radius=4.0, kind="star"))
+            out.append(make(spin + i * (math.tau / arms), spd * 1.06, "#e879f9", radius=4.0, kind="star"))
     elif pat == "alternating_lanes":
-        # Mini-boss alternating sweeping lanes + aimed center torpedo
+        # Mini-boss alternating sweeping lanes + gentler Phase 2 aimed center lance
         lane_shift = 0.25 if int(enemy.age * 1.3) % 2 == 0 else -0.25
         for off in (-0.6, -0.2, 0.2, 0.6):
             out.append(
-                make(-math.pi / 2 + off + lane_shift * 0.4, spd * 0.92, "#fb7185", radius=4.2, kind="torpedo")
+                make(-math.pi / 2 + off + lane_shift * 0.55, spd * 0.92, "#fb7185", radius=4.2, kind="torpedo")
             )
         if enemy.phase >= 2:
-            out.append(make(aim, spd * 1.2, "#facc15", radius=4.6, kind="lance"))
+            out.append(make(aim, spd * 1.08, "#facc15", radius=4.6, kind="lance"))
     elif pat == "rotating_spiral":
         # Stage boss escalating cleanly across phases 1..4 with bounded count
         count = 6 + min(enemy.phase, 4) * 2

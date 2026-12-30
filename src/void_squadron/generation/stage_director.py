@@ -91,17 +91,17 @@ class SpawnDifficultyProfile:
 
 SPAWN_DIFFICULTY_PROFILES: dict[str, SpawnDifficultyProfile] = {
     "casual": SpawnDifficultyProfile(
-        budget_scale=0.90,
-        hp_mult=0.88,
+        budget_scale=0.78,
+        hp_mult=0.78,
         score_mult=0.90,
-        act_1_waves=5,
-        act_2_waves=5,
-        act_3_waves=4,
+        act_1_waves=4,
+        act_2_waves=4,
+        act_3_waves=3,
         swarm_bonus_per_act=0,
         swarm_drone_count=0,
-        max_threat_scale=0.92,
-        wave_gap_scale=1.08,
-        min_wave_gap=4.5,
+        max_threat_scale=0.85,
+        wave_gap_scale=0.92,
+        min_wave_gap=3.6,
         extra_escort_drones=0,
     ),
     "arcade": SpawnDifficultyProfile(
@@ -114,8 +114,8 @@ SPAWN_DIFFICULTY_PROFILES: dict[str, SpawnDifficultyProfile] = {
         swarm_bonus_per_act=0,
         swarm_drone_count=0,
         max_threat_scale=1.0,
-        wave_gap_scale=1.0,
-        min_wave_gap=4.2,
+        wave_gap_scale=0.88,
+        min_wave_gap=3.5,
         extra_escort_drones=0,
     ),
     "veteran": SpawnDifficultyProfile(
@@ -126,11 +126,11 @@ SPAWN_DIFFICULTY_PROFILES: dict[str, SpawnDifficultyProfile] = {
         act_2_waves=7,
         act_3_waves=6,
         swarm_bonus_per_act=2,
-        swarm_drone_count=6,
+        swarm_drone_count=5,
         max_threat_scale=1.40,
-        wave_gap_scale=0.70,
-        min_wave_gap=2.7,
-        extra_escort_drones=2,
+        wave_gap_scale=0.68,
+        min_wave_gap=2.6,
+        extra_escort_drones=1,
     ),
 }
 
@@ -145,11 +145,14 @@ def build_stage_schedule(
     profile = SPAWN_DIFFICULTY_PROFILES.get(difficulty, SPAWN_DIFFICULTY_PROFILES["arcade"])
     biome = choose_biome_for_stage(stage_index, content, streams)
     modifier = STAGE_MODIFIERS[(stage_index // 5) % len(STAGE_MODIFIERS)] if stage_index % 5 == 0 else "none"
-    # Bounded difficulty budget scaling gently across endless stages (arcade remains exact baseline)
+    # Bounded difficulty budget scaling gently across endless stages (arcade remains baseline)
     base_budget = 28 + stage_index * 10
     budget = min(140, max(12, int(round(base_budget * profile.budget_scale))))
-    hp_scale = min(3.8, (1.0 + (stage_index - 1) * 0.18) * profile.hp_mult)
+    hp_scale = min(3.8, (1.0 + (stage_index - 1) * 0.22) * profile.hp_mult)
     score_scale = (1.0 + (stage_index - 1) * 0.15) * profile.score_mult
+    stage_gap_mult = 1.0 if stage_index == 1 else (0.88 if stage_index == 2 else 0.80)
+    eff_wave_gap_scale = profile.wave_gap_scale * stage_gap_mult
+    eff_min_wave_gap = profile.min_wave_gap * stage_gap_mult
 
     rng = streams.encounters
     formations = list(content.formations.values())
@@ -184,7 +187,7 @@ def build_stage_schedule(
                     phase_label=phase_label,
                 )
             )
-        t += max(2.2, 2.8 * profile.wave_gap_scale)
+        t += max(2.2, 2.8 * eff_wave_gap_scale)
 
     def add_wave(phase_label: str, waves: int, max_threat: int, pool: list[str]) -> None:
         nonlocal t
@@ -192,7 +195,8 @@ def build_stage_schedule(
         swarms_added = 0
         for wave_idx in range(waves):
             formation = rng.choice(formations)
-            archetype_id = rng.choice(pool)
+            wave_pool = ["scout", "swarm_drone"] if (stage_index == 1 and phase_label == "act_1" and wave_idx < 2) else pool
+            archetype_id = rng.choice(wave_pool)
             archetype = content.enemies[archetype_id]
             faction = _pick_faction(biome, streams)
             anchor_x = rng.uniform(115.0, LOGICAL_WIDTH - 115.0)
@@ -242,7 +246,7 @@ def build_stage_schedule(
                         )
                     )
 
-            t += max(profile.min_wave_gap, formation.min_lead_seconds * 4.5 * profile.wave_gap_scale)
+            t += max(eff_min_wave_gap, formation.min_lead_seconds * 4.5 * eff_wave_gap_scale)
 
             if (
                 profile.swarm_bonus_per_act > 0
