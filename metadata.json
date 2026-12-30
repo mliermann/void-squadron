@@ -1,0 +1,6 @@
+{
+  "name": "Void Squadron",
+  "description": "Project summary website and late-1980s Player Manual for Void Squadron, a native Python/Arcade vertical-scrolling space shooter.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

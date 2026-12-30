@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  quality:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          python-version: "3.12"
+      - name: Sync dependencies (dev extra)
+        run: uv sync --extra dev
+      - name: Ruff lint
+        run: uv run ruff check src tests tools
+      - name: Ruff format check
+        run: uv run ruff format --check src tests tools
+      - name: Type check (mypy)
+        run: uv run mypy
+      - name: Validate content schemas
+        run: uv run python tools/validate_content.py
+      - name: Run headless tests with coverage
+        run: uv run pytest -m "not graphical" --cov
+      - name: Build package
+        run: uv build
+
+  smoke-graphical:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          python-version: "3.12"
+      - name: Install system OpenGL/xvfb libraries
+        run: sudo apt-get update && sudo apt-get install -y xvfb libgl1 libopenal1
+      - name: Sync dependencies
+        run: uv sync --extra dev
+      - name: Headless window smoke check
+        run: xvfb-run -a uv run python -m void_squadron --smoke-frames 60

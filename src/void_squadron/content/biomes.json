@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "biomes": [
+    {
+      "id": "cobalt_nebula",
+      "name": "Cobalt Nebula",
+      "palette": {
+        "void": "#070f21",
+        "nebula": "#16356b",
+        "stars": "#dbeafe",
+        "accent": "#38bdf8"
+      },
+      "parallaxLayers": 4,
+      "asteroidDensity": 0.15,
+      "bpm": 116,
+      "scale": "minor",
+      "factionWeights": { "klaed": 0.6, "nairan": 0.25, "nautolan": 0.15 },
+      "transitionStyle": "star_drift",
+      "backgroundSprite": "sprites/environment/backgrounds_pngs_condesed_starry_background_-_layer_01_-_void.png"
+    },
+    {
+      "id": "asteroid_belt",
+      "name": "Asteroid Belt",
+      "palette": {
+        "void": "#14131a",
+        "nebula": "#3d332c",
+        "stars": "#fef3c7",
+        "accent": "#f59e0b"
+      },
+      "parallaxLayers": 4,
+      "asteroidDensity": 0.65,
+      "bpm": 122,
+      "scale": "dorian",
+      "factionWeights": { "klaed": 0.3, "nairan": 0.5, "nautolan": 0.2 },
+      "transitionStyle": "debris_parting",
+      "backgroundSprite": "sprites/environment/asteroids_pngs_asteroid_01_-_base.png"
+    },
+    {
+      "id": "orbital_graveyard",
+      "name": "Derelict Orbital Graveyard",
+      "palette": {
+        "void": "#0f151e",
+        "nebula": "#2a3644",
+        "stars": "#cbd5e1",
+        "accent": "#94a3b8"
+      },
+      "parallaxLayers": 5,
+      "asteroidDensity": 0.38,
+      "bpm": 108,
+      "scale": "phrygian",
+      "factionWeights": { "klaed": 0.2, "nairan": 0.3, "nautolan": 0.5 },
+      "transitionStyle": "hull_fade",
+      "backgroundSprite": "sprites/environment/backgrounds_pngs_split_up_starry_background_-_layer_02_-_shadows.png"
+    },
+    {
+      "id": "crimson_ion_storm",
+      "name": "Crimson Ion Storm",
+      "palette": {
+        "void": "#1b0b12",
+        "nebula": "#5c192b",
+        "stars": "#ffe4e6",
+        "accent": "#fb7185"
+      },
+      "parallaxLayers": 5,
+      "asteroidDensity": 0.22,
+      "bpm": 134,
+      "scale": "minor",
+      "factionWeights": { "klaed": 0.55, "nairan": 0.35, "nautolan": 0.1 },
+      "transitionStyle": "ion_wash",
+      "backgroundSprite": "sprites/environment/backgrounds_pngs_split_up_starry_background_-_layer_x_-_big_star.png"
+    },
+    {
+      "id": "emerald_frontier",
+      "name": "Emerald Alien Frontier",
+      "palette": {
+        "void": "#061714",
+        "nebula": "#124237",
+        "stars": "#d1fae5",
+        "accent": "#34d399"
+      },
+      "parallaxLayers": 4,
+      "asteroidDensity": 0.28,
+      "bpm": 126,
+      "scale": "dorian",
+      "factionWeights": { "klaed": 0.15, "nairan": 0.25, "nautolan": 0.6 },
+      "transitionStyle": "aurora_shift",
+      "backgroundSprite": "sprites/environment/planets_pngs_earth-like_planet.png"
+    },
+    {
+      "id": "black_hole_outskirts",
+      "name": "Black-Hole Outskirts",
+      "palette": {
+        "void": "#080712",
+        "nebula": "#2c1d4a",
+        "stars": "#ede9fe",
+        "accent": "#a78bfa"
+      },
+      "parallaxLayers": 5,
+      "asteroidDensity": 0.45,
+      "bpm": 142,
+      "scale": "phrygian",
+      "factionWeights": { "klaed": 0.34, "nairan": 0.33, "nautolan": 0.33 },
+      "transitionStyle": "event_horizon",
+      "backgroundSprite": "sprites/environment/backgrounds_pngs_split_up_starry_background_-_layer_x_-black_hole.png"
+    }
+  ]
+}

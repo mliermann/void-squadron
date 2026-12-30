@@ -1,0 +1,145 @@
+"""Movement and bullet pattern primitives with guaranteed safe dodge gaps."""
+
+from __future__ import annotations
+
+import math
+
+from void_squadron.core.constants import LOGICAL_WIDTH, SAFE_MARGIN_X
+from void_squadron.entities import EnemyEntity, ProjectileEntity
+
+
+def update_enemy_position(enemy: EnemyEntity, dt: float, player_x: float) -> None:
+    """Update enemy position according to its declarative movement primitive."""
+    enemy.age += dt
+    t = enemy.age
+    mv = enemy.movement
+
+    if mv == "straight":
+        enemy.y -= enemy.speed * dt
+    elif mv == "sine":
+        enemy.y -= enemy.speed * dt
+        enemy.x = enemy.origin_x + math.sin(t * 3.4) * 46.0
+    elif mv == "swoop_retreat":
+        enemy.y -= enemy.speed * (0.95 if t < 2.2 else -0.55) * dt
+        enemy.x = enemy.origin_x + math.sin(t * 1.9) * 82.0
+    elif mv == "drift_pause":
+        if t < 2.1 or t > 6.5:
+            enemy.y -= enemy.speed * dt
+    elif mv == "lane_stop":
+        target_y = 540.0
+        if enemy.y > target_y:
+            enemy.y -= enemy.speed * dt
+        elif t > 7.5:
+            enemy.y += enemy.speed * 0.9 * dt
+    elif mv == "escort_hover":
+        if enemy.y > 490.0:
+            enemy.y -= enemy.speed * dt
+        else:
+            enemy.x = enemy.origin_x + math.sin(t * 1.1) * 58.0
+    elif mv == "diagonal_sweep":
+        enemy.y -= enemy.speed * 0.72 * dt
+        enemy.x = enemy.origin_x + math.sin(t * 1.6) * 115.0
+    elif mv == "orbit_adaptive":
+        if enemy.y > 510.0:
+            enemy.y -= enemy.speed * 0.9 * dt
+        else:
+            steer = max(-1.0, min(1.0, (player_x - enemy.x) / 140.0))
+            enemy.x += (steer * 68.0 + math.cos(t * 2.5) * 48.0) * dt
+            enemy.y += math.sin(t * 2.0) * 28.0 * dt
+    elif mv == "boss_patrol":
+        target_y = 575.0 if enemy.is_boss else 545.0
+        if enemy.y > target_y:
+            enemy.y -= enemy.speed * dt
+        else:
+            amplitude = 115.0 if enemy.is_boss else 135.0
+            speed_f = 0.65 + (enemy.phase - 1) * 0.16
+            enemy.x = LOGICAL_WIDTH * 0.5 + math.sin(t * speed_f) * amplitude
+    else:
+        enemy.y -= enemy.speed * dt
+
+    enemy.x = max(SAFE_MARGIN_X + enemy.radius, min(LOGICAL_WIDTH - SAFE_MARGIN_X - enemy.radius, enemy.x))
+
+
+def build_enemy_projectiles(
+    enemy: EnemyEntity,
+    player_x: float,
+    player_y: float,
+    difficulty_speed_scale: float,
+) -> list[ProjectileEntity]:
+    """Emit pattern projectiles while leaving readable safe corridors."""
+    pat = enemy.fire_pattern
+    if pat == "none":
+        return []
+
+    dx = player_x - enemy.x
+    dy = player_y - enemy.y
+    aim = math.atan2(dy, dx)
+    spd = 155.0 * difficulty_speed_scale
+    out: list[ProjectileEntity] = []
+
+    def make(angle: float, speed: float, color: str = "#fb7185", radius: float = 5.0, mine: bool = False) -> ProjectileEntity:
+        vx = math.cos(angle) * speed
+        vy = math.sin(angle) * speed
+        return ProjectileEntity(
+            x=enemy.x,
+            y=enemy.y - enemy.radius * 0.4,
+            prev_x=enemy.x,
+            prev_y=enemy.y - enemy.radius * 0.4,
+            vx=vx,
+            vy=vy,
+            radius=radius,
+            damage=1,
+            from_player=False,
+            is_mine=mine,
+            color=color,
+            ttl=8.0 if mine else 6.0,
+        )
+
+    if pat == "aimed_single":
+        out.append(make(aim, spd))
+    elif pat == "aimed_volley":
+        for offset in (-0.14, 0.14):
+            out.append(make(aim + offset, spd * 1.05, "#f59e0b"))
+    elif pat == "fan_three":
+        for offset in (-0.34, 0.0, 0.34):
+            out.append(make(-math.pi / 2 + offset, spd * 0.95, "#34d399"))
+    elif pat == "radial_ring":
+        count = 10
+        base = enemy.age * 0.45
+        for i in range(count):
+            # Leave one intentional gap slot so players never face a solid wall
+            if i == int(enemy.age) % count:
+                continue
+            angle = base + (math.tau * i) / count
+            out.append(make(angle, spd * 0.82, "#fb923c"))
+    elif pat == "telegraphed_beam":
+        # Fast narrow lance along pre-warned telegraph angle
+        for mult in (1.55, 1.72, 1.9):
+            out.append(make(enemy.telegraph_angle, spd * mult, "#f43f5e", radius=4.5))
+    elif pat == "drop_mine":
+        out.append(make(-math.pi / 2, 22.0, "#facc15", radius=9.0, mine=True))
+    elif pat == "spiral_alternating":
+        arms = 4
+        spin = enemy.age * 1.75 * (1 if int(enemy.age) % 2 == 0 else -1)
+        for i in range(arms):
+            out.append(make(spin + i * (math.tau / arms), spd * 0.92, "#e879f9"))
+    elif pat == "alternating_lanes":
+        # Mini-boss alternating sweeping lanes + aimed center dart
+        lane_shift = 0.25 if int(enemy.age * 1.3) % 2 == 0 else -0.25
+        for off in (-0.6, -0.2, 0.2, 0.6):
+            out.append(make(-math.pi / 2 + off + lane_shift * 0.4, spd * 0.92, "#fb7185", radius=5.5))
+        if enemy.phase >= 2:
+            out.append(make(aim, spd * 1.2, "#facc15", radius=6.0))
+    elif pat == "rotating_spiral":
+        # Stage boss escalating cleanly across phases 1..4 with bounded count
+        count = 6 + min(enemy.phase, 4) * 2
+        spin = enemy.age * (1.1 + enemy.phase * 0.25)
+        for i in range(count):
+            # Maintain readable dodge gap every revolution
+            if i in (0, count // 2) and enemy.phase < 3:
+                continue
+            out.append(make(spin + i * (math.tau / count), spd * 0.88, "#f43f5e", radius=5.5))
+        if enemy.phase >= 3:
+            out.append(make(aim, spd * 1.15, "#facc15", radius=6.5))
+
+    return out

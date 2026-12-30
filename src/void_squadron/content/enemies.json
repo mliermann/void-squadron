@@ -1,0 +1,183 @@
+{
+  "schemaVersion": 1,
+  "archetypes": [
+    {
+      "id": "scout",
+      "name": "Scout",
+      "hp": 20,
+      "speed": 115,
+      "score": 150,
+      "radius": 18,
+      "threatCost": 1,
+      "firePattern": "aimed_single",
+      "fireCooldown": 2.4,
+      "movement": "straight",
+      "factionSprites": {
+        "klaed": "sprites/klaed/kla_ed_base_pngs_kla_ed_-_scout_-_base.png",
+        "nairan": "sprites/nairan/nairan_designs_-_base_pngs_nairan_-_scout_-_base.png",
+        "nautolan": "sprites/nautolan/nautolan_designs_-_base_pngs_nautolan_ship_-_scout_-_base.png"
+      }
+    },
+    {
+      "id": "interceptor",
+      "name": "Interceptor",
+      "hp": 32,
+      "speed": 155,
+      "score": 250,
+      "radius": 20,
+      "threatCost": 2,
+      "firePattern": "aimed_volley",
+      "fireCooldown": 2.0,
+      "movement": "swoop_retreat",
+      "factionSprites": {
+        "klaed": "sprites/klaed/kla_ed_base_pngs_kla_ed_-_fighter_-_base.png",
+        "nairan": "sprites/nairan/nairan_designs_-_base_pngs_nairan_-_fighter_-_base.png",
+        "nautolan": "sprites/nautolan/nautolan_designs_-_base_pngs_nautolan_ship_-_fighter_-_base.png"
+      }
+    },
+    {
+      "id": "bomber",
+      "name": "Bomber",
+      "hp": 90,
+      "speed": 62,
+      "score": 500,
+      "radius": 24,
+      "threatCost": 4,
+      "firePattern": "radial_ring",
+      "fireCooldown": 2.7,
+      "movement": "drift_pause",
+      "factionSprites": {
+        "klaed": "sprites/klaed/kla_ed_base_pngs_kla_ed_-_bomber_-_base.png",
+        "nairan": "sprites/nairan/nairan_designs_-_base_pngs_nairan_-_bomber_-_base.png",
+        "nautolan": "sprites/nautolan/nautolan_designs_-_base_pngs_nautolan_ship_-_bomber_-_base.png"
+      }
+    },
+    {
+      "id": "sniper",
+      "name": "Sniper",
+      "hp": 45,
+      "speed": 80,
+      "score": 400,
+      "radius": 20,
+      "threatCost": 3,
+      "firePattern": "telegraphed_beam",
+      "fireCooldown": 3.1,
+      "movement": "lane_stop",
+      "telegraphSeconds": 0.75,
+      "factionSprites": {
+        "klaed": "sprites/klaed/kla_ed_base_pngs_kla_ed_-_frigate_-_base.png",
+        "nairan": "sprites/nairan/nairan_designs_-_base_pngs_nairan_-_frigate_-_base.png",
+        "nautolan": "sprites/nautolan/nautolan_designs_-_base_pngs_nautolan_ship_-_frigate_-_base.png"
+      }
+    },
+    {
+      "id": "swarm_drone",
+      "name": "Swarm Drone",
+      "hp": 10,
+      "speed": 140,
+      "score": 90,
+      "radius": 14,
+      "threatCost": 1,
+      "firePattern": "none",
+      "fireCooldown": 99.0,
+      "movement": "sine",
+      "factionSprites": {
+        "klaed": "sprites/klaed/kla_ed_base_pngs_kla_ed_-_scout_-_base.png",
+        "nairan": "sprites/nairan/nairan_designs_-_base_pngs_nairan_-_scout_-_base.png",
+        "nautolan": "sprites/nautolan/nautolan_designs_-_base_pngs_nautolan_ship_-_scout_-_base.png"
+      }
+    },
+    {
+      "id": "shield_carrier",
+      "name": "Shield Carrier",
+      "hp": 85,
+      "speed": 68,
+      "score": 550,
+      "radius": 24,
+      "threatCost": 4,
+      "firePattern": "fan_three",
+      "fireCooldown": 2.9,
+      "movement": "escort_hover",
+      "auraRadius": 110,
+      "factionSprites": {
+        "klaed": "sprites/klaed/kla_ed_base_pngs_kla_ed_-_support_ship_-_base.png",
+        "nairan": "sprites/nairan/nairan_designs_-_base_pngs_nairan_-_support_ship_-_base.png",
+        "nautolan": "sprites/nautolan/nautolan_designs_-_base_pngs_nautolan_ship_-_support_-_base.png"
+      }
+    },
+    {
+      "id": "mine_layer",
+      "name": "Mine Layer",
+      "hp": 70,
+      "speed": 75,
+      "score": 450,
+      "radius": 22,
+      "threatCost": 3,
+      "firePattern": "drop_mine",
+      "fireCooldown": 2.2,
+      "movement": "diagonal_sweep",
+      "factionSprites": {
+        "klaed": "sprites/klaed/kla_ed_base_pngs_kla_ed_-_torpedo_ship_-_base.png",
+        "nairan": "sprites/nairan/nairan_designs_-_base_pngs_nairan_-_torpedo_ship_-_base.png",
+        "nautolan": "sprites/nautolan/nautolan_designs_-_base_pngs_nautolan_ship_-_torpedo_ship.png"
+      }
+    },
+    {
+      "id": "elite_ace",
+      "name": "Elite Ace",
+      "hp": 140,
+      "speed": 130,
+      "score": 900,
+      "radius": 22,
+      "threatCost": 6,
+      "firePattern": "spiral_alternating",
+      "fireCooldown": 1.6,
+      "movement": "orbit_adaptive",
+      "factionSprites": {
+        "klaed": "sprites/klaed/kla_ed_base_pngs_kla_ed_-_fighter_-_base.png",
+        "nairan": "sprites/nairan/nairan_designs_-_base_pngs_nairan_-_fighter_-_base.png",
+        "nautolan": "sprites/nautolan/nautolan_designs_-_base_pngs_nautolan_ship_-_fighter_-_base.png"
+      }
+    },
+    {
+      "id": "mini_boss",
+      "name": "Turret Carrier",
+      "hp": 620,
+      "speed": 48,
+      "score": 3200,
+      "radius": 44,
+      "threatCost": 14,
+      "firePattern": "alternating_lanes",
+      "fireCooldown": 1.35,
+      "movement": "boss_patrol",
+      "phases": 2,
+      "components": ["left_turret", "right_turret"],
+      "telegraphSeconds": 0.7,
+      "factionSprites": {
+        "klaed": "sprites/klaed/kla_ed_base_pngs_kla_ed_-_battlecruiser_-_base.png",
+        "nairan": "sprites/nairan/nairan_designs_-_base_pngs_nairan_-_battlecruiser_-_base.png",
+        "nautolan": "sprites/nautolan/nautolan_designs_-_base_pngs_nautolan_ship_-_battlecruiser_-_base.png"
+      }
+    },
+    {
+      "id": "stage_boss",
+      "name": "Dreadnought Flagship",
+      "hp": 1450,
+      "speed": 42,
+      "score": 10000,
+      "radius": 52,
+      "threatCost": 28,
+      "firePattern": "rotating_spiral",
+      "fireCooldown": 1.15,
+      "movement": "boss_patrol",
+      "phases": 4,
+      "components": ["port_cannon", "starboard_cannon", "shield_core"],
+      "telegraphSeconds": 0.85,
+      "factionSprites": {
+        "klaed": "sprites/klaed/kla_ed_base_pngs_kla_ed_-_dreadnought_-_base.png",
+        "nairan": "sprites/nairan/nairan_designs_-_base_pngs_nairan_-_dreadnought_-_base.png",
+        "nautolan": "sprites/nautolan/nautolan_designs_-_base_pngs_nautolan_ship_-_dreadnought_-_base.png"
+      }
+    }
+  ]
+}

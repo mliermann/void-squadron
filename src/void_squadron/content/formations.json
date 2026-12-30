@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "formations": [
+    {
+      "id": "v_formation",
+      "name": "V Wing",
+      "minLeadSeconds": 0.8,
+      "minDodgeCorridorPx": 68,
+      "slots": [
+        { "xOffset": 0, "yOffset": 0, "delay": 0.0 },
+        { "xOffset": -54, "yOffset": 34, "delay": 0.25 },
+        { "xOffset": 54, "yOffset": 34, "delay": 0.25 },
+        { "xOffset": -108, "yOffset": 68, "delay": 0.5 },
+        { "xOffset": 108, "yOffset": 68, "delay": 0.5 }
+      ]
+    },
+    {
+      "id": "line",
+      "name": "Line Assault",
+      "minLeadSeconds": 0.8,
+      "minDodgeCorridorPx": 64,
+      "slots": [
+        { "xOffset": -132, "yOffset": 0, "delay": 0.0 },
+        { "xOffset": -66, "yOffset": 0, "delay": 0.15 },
+        { "xOffset": 0, "yOffset": 0, "delay": 0.3 },
+        { "xOffset": 66, "yOffset": 0, "delay": 0.45 },
+        { "xOffset": 132, "yOffset": 0, "delay": 0.6 }
+      ]
+    },
+    {
+      "id": "staggered_columns",
+      "name": "Staggered Columns",
+      "minLeadSeconds": 0.75,
+      "minDodgeCorridorPx": 72,
+      "slots": [
+        { "xOffset": -100, "yOffset": 0, "delay": 0.0 },
+        { "xOffset": 100, "yOffset": 40, "delay": 0.3 },
+        { "xOffset": -100, "yOffset": 80, "delay": 0.6 },
+        { "xOffset": 100, "yOffset": 120, "delay": 0.9 }
+      ]
+    },
+    {
+      "id": "pincer",
+      "name": "Pincer Sweep",
+      "minLeadSeconds": 0.8,
+      "minDodgeCorridorPx": 96,
+      "slots": [
+        { "xOffset": -165, "yOffset": 0, "delay": 0.0 },
+        { "xOffset": 165, "yOffset": 0, "delay": 0.0 },
+        { "xOffset": -135, "yOffset": 52, "delay": 0.45 },
+        { "xOffset": 135, "yOffset": 52, "delay": 0.45 }
+      ]
+    },
+    {
+      "id": "spiral_entrance",
+      "name": "Spiral Entrance",
+      "minLeadSeconds": 0.85,
+      "minDodgeCorridorPx": 76,
+      "slots": [
+        { "xOffset": -120, "yOffset": 0, "delay": 0.0 },
+        { "xOffset": -60, "yOffset": 28, "delay": 0.22 },
+        { "xOffset": 0, "yOffset": 56, "delay": 0.44 },
+        { "xOffset": 60, "yOffset": 84, "delay": 0.66 },
+        { "xOffset": 120, "yOffset": 112, "delay": 0.88 }
+      ]
+    },
+    {
+      "id": "alternating_flank",
+      "name": "Alternating Flank",
+      "minLeadSeconds": 0.8,
+      "minDodgeCorridorPx": 80,
+      "slots": [
+        { "xOffset": -148, "yOffset": 0, "delay": 0.0 },
+        { "xOffset": 148, "yOffset": 0, "delay": 0.55 },
+        { "xOffset": -118, "yOffset": 0, "delay": 1.1 },
+        { "xOffset": 118, "yOffset": 0, "delay": 1.65 }
+      ]
+    },
+    {
+      "id": "convoy_escort",
+      "name": "Convoy Escort",
+      "minLeadSeconds": 0.9,
+      "minDodgeCorridorPx": 72,
+      "slots": [
+        { "xOffset": 0, "yOffset": 0, "delay": 0.0 },
+        { "xOffset": -78, "yOffset": 18, "delay": 0.2 },
+        { "xOffset": 78, "yOffset": 18, "delay": 0.2 }
+      ]
+    },
+    {
+      "id": "delayed_reinforcements",
+      "name": "Delayed Reinforcements",
+      "minLeadSeconds": 1.0,
+      "minDodgeCorridorPx": 80,
+      "slots": [
+        { "xOffset": -90, "yOffset": 0, "delay": 0.0 },
+        { "xOffset": 90, "yOffset": 0, "delay": 0.0 },
+        { "xOffset": 0, "yOffset": 0, "delay": 1.8 },
+        { "xOffset": -135, "yOffset": 0, "delay": 2.4 },
+        { "xOffset": 135, "yOffset": 0, "delay": 2.4 }
+      ]
+    }
+  ]
+}
