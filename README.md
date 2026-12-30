@@ -38,6 +38,10 @@ uv run void-squadron --replay recordings/arcade_arcade_player_s1.replay.json.gz
 # Regenerate offline procedural WAV SFX and music stems
 uv run void-squadron --generate-audio --seed 1987
 
+# Batch convert WAV audio files to OGG format (default VBR quality 6 ~192 kbps)
+uv run python tools/audio_convert.py path/to/wavs
+uv run python tools/audio_convert.py path/to/wavs --quality 192k
+
 # Validate declarative content schemas and sprite manifest
 uv run python tools/validate_content.py
 
