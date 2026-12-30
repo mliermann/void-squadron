@@ -32,15 +32,16 @@ uv run pytest -m "not graphical" --cov
 
 ## Controls
 
-| Action | Keyboard | Gamepad |
-| --- | --- | --- |
-| Move | Arrow keys / WASD | Left stick / D-Pad |
-| Fire (Autofire ON by default) | Space / J | Primary button |
-| Evasive Roll / Bomb | Shift / K | Shoulder / Secondary |
-| Focus (slow precision movement) | Ctrl | Trigger |
-| Pause | P / Escape | Start |
-| Mute Audio | M | — |
-| Toggle Autofire | F | — |
+| Action | Keyboard | Gamepad | Mouse |
+| --- | --- | --- | --- |
+| Move | Arrow keys / WASD | Left stick / D-Pad | Drag left button or toggle follow (`Tab`) |
+| Fire (Autofire ON by default) | Space / J | Primary button | Left click / hold |
+| Evasive Roll / Bomb | Shift / K | Shoulder / Secondary | Right click |
+| Focus (slow precision movement) | Ctrl | Trigger | — |
+| Pause | P / Escape | Start | — |
+| Mute Audio | M | — | — |
+| Toggle Autofire | F | — | — |
+| Toggle Mouse Follow | Tab | — | — |
 
 ## Documentation
 

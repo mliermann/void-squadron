@@ -32,7 +32,20 @@ def test_atomic_settings_and_scores_roundtrip(tmp_path: Path) -> None:
 
 
 def test_corrupted_save_falls_back_safely(tmp_path: Path) -> None:
+    assert load_settings(tmp_path).autofire is True
+    assert load_high_scores(tmp_path).entries == []
+
+    (tmp_path / "settings.json").write_text("[]", encoding="utf-8")
+    assert load_settings(tmp_path).autofire is True
+
     (tmp_path / "settings.json").write_text("{not valid json", encoding="utf-8")
     (tmp_path / "high_scores.json").write_text("corrupt", encoding="utf-8")
     assert load_settings(tmp_path).autofire is True
     assert load_high_scores(tmp_path).entries == []
+
+
+def test_atomic_overwrite_creates_backup(tmp_path: Path) -> None:
+    save_settings(GameSettings(master_volume=0.4), tmp_path)
+    save_settings(GameSettings(master_volume=0.9), tmp_path)
+    assert (tmp_path / "settings.json.bak").exists()
+    assert load_settings(tmp_path).master_volume == 0.9

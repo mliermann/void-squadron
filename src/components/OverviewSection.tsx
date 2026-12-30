@@ -1,3 +1,4 @@
+import { CommandsList } from './CommandsList';
 import { SpriteFrame } from './SpriteFrame';
 import { assetManifest, contentBiomes, contentEnemies, contentFormations, contentWeapons, playerShipFrames } from '../data/projectData';
 
@@ -200,6 +201,19 @@ export function OverviewSection({ onOpenManual, onSelectTab }: OverviewSectionPr
             </p>
           </div>
         </div>
+      </section>
+
+      <section id="uv-commands" className="space-y-6">
+        <div className="space-y-2">
+          <h2 className="text-2xl font-bold text-slate-50">02. Local Desktop Commands (uv)</h2>
+          <p className="text-sm text-slate-400 max-w-2xl">
+            Run these on a Python 3.12+ workstation with{' '}
+            <span className="font-mono text-slate-200">uv</span> installed to install dependencies,
+            launch the game, run tests, generate audio, validate content, or build packages.
+          </p>
+        </div>
+
+        <CommandsList showFilters />
       </section>
     </div>
   );

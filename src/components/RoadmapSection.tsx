@@ -1,16 +1,7 @@
-import { useState } from 'react';
-import { Check, Copy } from 'lucide-react';
-import { roadmapPhases, verificationCommands } from '../data/projectData';
+import { roadmapPhases } from '../data/projectData';
+import { CommandsList } from './CommandsList';
 
 export function RoadmapSection() {
-  const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
-
-  const handleCopy = (cmd: string) => {
-    void navigator.clipboard?.writeText(cmd);
-    setCopiedCmd(cmd);
-    window.setTimeout(() => setCopiedCmd(null), 1600);
-  };
-
   return (
     <div className="space-y-12 pt-4">
       <div className="space-y-2 border-b border-slate-800 pb-6">
@@ -50,38 +41,7 @@ export function RoadmapSection() {
           Run these on a Python 3.12+ workstation with <span className="font-mono text-slate-200">uv</span> installed.
         </p>
 
-        <div className="bg-[#111827] border border-slate-800 rounded-lg divide-y divide-slate-800">
-          {verificationCommands.map((item) => (
-            <div
-              key={item.cmd}
-              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3.5"
-            >
-              <div className="min-w-0">
-                <div className="text-xs text-slate-400">{item.label}</div>
-                <code className="text-xs sm:text-sm font-mono text-slate-100 break-all">
-                  {item.cmd}
-                </code>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleCopy(item.cmd)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-200 bg-slate-800 hover:bg-slate-700 rounded transition-colors cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-center"
-              >
-                {copiedCmd === item.cmd ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-emerald-400" />
-                    Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5" />
-                    Copy
-                  </>
-                )}
-              </button>
-            </div>
-          ))}
-        </div>
+        <CommandsList />
       </section>
     </div>
   );

@@ -44,19 +44,21 @@ class StageSchedule:
 def choose_biome_for_stage(stage_index: int, content: ContentBundle, streams: SeededStreams) -> BiomeDef:
     """Deterministic biome rotation avoiding immediate repeats."""
     biomes = content.biomes
+    n = len(biomes)
     if stage_index <= 1:
         return biomes[0]
-    prev_idx = (stage_index - 2) % len(biomes)
-    # Shuffle deterministically by cycle block
-    cycle = (stage_index - 1) // len(biomes)
-    order = list(range(len(biomes)))
-    if cycle > 0:
-        local_rng = streams.chunk_rng(10_000 + cycle)
-        local_rng.shuffle(order)
-    candidate = order[(stage_index - 1) % len(biomes)]
-    if candidate == prev_idx:
-        candidate = (candidate + 1) % len(biomes)
-    return biomes[candidate]
+
+    prev = 0
+    for idx in range(2, stage_index + 1):
+        cycle = (idx - 1) // n
+        order = list(range(n))
+        if cycle > 0:
+            streams.chunk_rng(10_000 + cycle).shuffle(order)
+        candidate = order[(idx - 1) % n]
+        if candidate == prev:
+            candidate = (candidate + 1) % n
+        prev = candidate
+    return biomes[prev]
 
 
 def _pick_faction(biome: BiomeDef, streams: SeededStreams) -> str:

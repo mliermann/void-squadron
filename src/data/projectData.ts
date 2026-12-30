@@ -88,12 +88,72 @@ export function runtimeToWebPath(runtimePath: string): string {
   return runtimePath.replace(/^sprites\//, '/assets/void/');
 }
 
-export const verificationCommands = [
-  { label: 'Install dependencies', cmd: 'uv sync --extra dev' },
-  { label: 'Launch desktop game', cmd: 'uv run void-squadron' },
-  { label: 'Run headless smoke test', cmd: 'uv run void-squadron --headless --seed 1987 --smoke-frames 360' },
-  { label: 'Generate offline audio cache', cmd: 'uv run void-squadron --generate-audio --seed 1987' },
-  { label: 'Validate JSON schemas & sprites', cmd: 'uv run python tools/validate_content.py' },
-  { label: 'Lint, format & type check', cmd: 'uv run ruff check src tests tools && uv run mypy' },
-  { label: 'Run test suite with coverage', cmd: 'uv run pytest -m "not graphical" --cov' },
+export interface CommandEntry {
+  category: 'Run' | 'Test & Lint' | 'Tools & Build';
+  label: string;
+  cmd: string;
+  note?: string;
+}
+
+export const verificationCommands: CommandEntry[] = [
+  {
+    category: 'Tools & Build',
+    label: 'Install dependencies',
+    cmd: 'uv sync --extra dev',
+    note: 'Creates the virtual environment and installs Arcade 3.3.3, NumPy, Pillow, and dev tools.',
+  },
+  {
+    category: 'Run',
+    label: 'Launch desktop game',
+    cmd: 'uv run void-squadron',
+    note: 'Opens the 480×720 resizable Arcade window with autofire ON and gamepad detection.',
+  },
+  {
+    category: 'Run',
+    label: 'Launch with seed & difficulty',
+    cmd: 'uv run void-squadron --seed 1987 --difficulty veteran',
+    note: 'Supports casual, arcade, or veteran presets with any integer seed.',
+  },
+  {
+    category: 'Run',
+    label: 'Run headless simulation',
+    cmd: 'uv run void-squadron --headless --seed 1987 --smoke-frames 360',
+    note: 'Runs fixed 60 Hz ticks with no window and prints the deterministic state hash.',
+  },
+  {
+    category: 'Tools & Build',
+    label: 'Generate offline audio cache',
+    cmd: 'uv run void-squadron --generate-audio --seed 1987',
+    note: 'Synthesizes 44.1 kHz 16-bit PCM WAV SFX variations and music stems.',
+  },
+  {
+    category: 'Tools & Build',
+    label: 'Validate JSON schemas & sprites',
+    cmd: 'uv run python tools/validate_content.py',
+    note: 'Verifies weapons, enemies, formations, biomes, and all 188 sprite files.',
+  },
+  {
+    category: 'Test & Lint',
+    label: 'Run test suite with coverage',
+    cmd: 'uv run pytest -m "not graphical" --cov',
+    note: 'Runs unit, property (100 seeds), and persistence tests with 80% core coverage check.',
+  },
+  {
+    category: 'Test & Lint',
+    label: 'Lint & format check (Ruff)',
+    cmd: 'uv run ruff check src tests tools && uv run ruff format --check src tests tools',
+    note: 'Checks style, imports, and formatting across Python source, tests, and tools.',
+  },
+  {
+    category: 'Test & Lint',
+    label: 'Static type check (mypy)',
+    cmd: 'uv run mypy',
+    note: 'Runs strict typing checks across the void_squadron package.',
+  },
+  {
+    category: 'Tools & Build',
+    label: 'Build distributable package',
+    cmd: 'uv build',
+    note: 'Builds source distribution and wheel including JSON content and sprite assets.',
+  },
 ];
