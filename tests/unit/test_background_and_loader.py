@@ -42,16 +42,26 @@ def test_background_director_chunks_cache_eviction_and_biome_transition() -> Non
     bg.update(4.0, scroll_speed=150.0)
     assert bg.transition_progress == 1.0
 
-    # Ensure deterministic chunk regeneration produces smaller/larger planets, 1-2 moons,
-    # asteroid clusters of 2-4 individually sized & rotated rocks, and distinct nebulae + galaxies
+    # Ensure deterministic chunk regeneration produces bounded planets (48-144px, median ~72px),
+    # 1-2 proportionally scaled moons, 2-4 asteroids capped at small planet size, and distinct nebulae/galaxies
+    import statistics
+
+    from void_squadron.generation.background import (
+        asteroid_visible_diameter_px,
+        planet_diameter_px,
+    )
+    from void_squadron.generation.planet_tex import generate_terrestrial_planet_rgba
+
     planet_variants: set[str] = set()
-    planet_scales: list[float] = []
+    planet_diams: list[float] = []
+    moon_diams: list[float] = []
     moon_counts: set[int] = set()
     cluster_sizes: list[int] = []
+    asteroid_diams: list[float] = []
     nebula_variants: set[str] = set()
     galaxy_variants: set[str] = set()
     has_varied_cluster = False
-    for idx in range(120):
+    for idx in range(180):
         c = bg.get_chunk(idx)
         for neb in c.nebulae:
             if neb.kind == "galaxy":
@@ -61,6 +71,7 @@ def test_background_director_chunks_cache_eviction_and_biome_transition() -> Non
         asteroids = [p for p in c.props if p.kind == "asteroid"]
         if asteroids:
             cluster_sizes.append(len(asteroids))
+            asteroid_diams.extend(asteroid_visible_diameter_px(a.scale) for a in asteroids)
             if (
                 len({a.scale for a in asteroids}) >= 2
                 and len({a.rotation for a in asteroids}) >= 2
@@ -70,16 +81,44 @@ def test_background_director_chunks_cache_eviction_and_biome_transition() -> Non
         for p in c.props:
             if p.kind == "planet":
                 planet_variants.add(p.variant)
-                planet_scales.append(p.scale)
+                d = planet_diameter_px(p.scale)
+                planet_diams.append(d)
                 moon_counts.add(len(p.moons))
-    assert len(planet_variants) >= 4
-    assert min(planet_scales) < 0.45
-    assert max(planet_scales) - min(planet_scales) >= 0.9
+                rad = d * 0.5
+                for m in p.moons:
+                    moon_diams.append(max(5.5, min(20.0, rad * m.scale)) * 2.0)
+    assert {"terrestrial", "ocean_terra", "ringed_gas", "ice_giant", "lava_world", "desert_world"} <= planet_variants
+    assert min(planet_diams) >= 48.0
+    assert max(planet_diams) <= 144.0
+    assert 60.0 <= statistics.median(planet_diams) <= 84.0
     assert 1 in moon_counts and 2 in moon_counts
+    assert min(moon_diams) >= 11.0 and max(moon_diams) <= 40.0
     assert cluster_sizes and all(2 <= sz <= 4 for sz in cluster_sizes)
+    assert min(asteroid_diams) >= 19.0
+    assert max(asteroid_diams) <= 48.0
     assert has_varied_cluster
     assert len(nebula_variants) >= 3
     assert len(galaxy_variants) >= 3
+
+    # Procedural terrestrial planet buffer contains ocean, land, glow halo, and clear exterior
+    rgba_a = generate_terrestrial_planet_rgba("terrestrial", variant_seed=0, size=64)
+    rgba_b = generate_terrestrial_planet_rgba("ocean_terra", variant_seed=1, size=64)
+    assert len(rgba_a) == 64 * 64 * 4 and rgba_a != rgba_b
+    alphas = rgba_a[3::4]
+    assert alphas[0] == 0  # transparent corner
+    assert any(0 < a < 255 for a in alphas)  # soft atmospheric limb halo
+    assert any(a == 255 for a in alphas)  # solid illuminated globe
+    ocean_px = sum(
+        1
+        for i in range(0, len(rgba_a), 4)
+        if rgba_a[i + 3] == 255 and rgba_a[i + 2] > rgba_a[i + 1] > 40
+    )
+    land_px = sum(
+        1
+        for i in range(0, len(rgba_a), 4)
+        if rgba_a[i + 3] == 255 and rgba_a[i + 1] > rgba_a[i + 2] and rgba_a[i + 1] > 55
+    )
+    assert ocean_px > 100 and land_px > 80
 
 
 def test_choose_biome_for_stage_cycles_without_immediate_repeat() -> None:

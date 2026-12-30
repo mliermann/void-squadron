@@ -19,11 +19,39 @@ def star_speed_mult(layer: int) -> float:
     return 0.25 + layer * 0.35
 
 
+PLAYER_SPRITE_WIDTH_PX: float = 48.0
+PLANET_BASE_DIAMETER_PX: float = 96.0
+MIN_PLANET_SCALE: float = 0.50  # 48 px diameter (1.0x player width, >= 2x legacy small)
+MEDIAN_PLANET_SCALE: float = 0.75  # 72 px diameter (1.5x player ship width)
+MAX_PLANET_SCALE: float = 1.50  # 144 px diameter (3.0x player ship width cap)
+
+ASTEROID_VISIBLE_BASE_PX: float = 38.0  # measured rock width inside 96x96 base PNG
+MIN_ASTEROID_SCALE: float = 0.52  # ~19.8 px visible rock
+MAX_ASTEROID_SCALE: float = 1.26  # ~47.9 px visible rock (capped at small planet size)
+
+
+def planet_diameter_px(prop_scale: float) -> float:
+    """Return rendered planet disc diameter in logical pixels."""
+    return PLANET_BASE_DIAMETER_PX * prop_scale
+
+
+def asteroid_visible_diameter_px(prop_scale: float) -> float:
+    """Return visible rock diameter of the base asteroid sprite in logical pixels."""
+    return ASTEROID_VISIBLE_BASE_PX * prop_scale
+
+
 PLANET_VARIANTS: tuple[str, ...] = (
-    "earth",
-    "terran_moon",
+    "terrestrial",
+    "ocean_terra",
     "ringed_gas",
     "ice_giant",
+    "lava_world",
+    "desert_world",
+)
+
+DWARF_PLANET_VARIANTS: tuple[str, ...] = (
+    "terrestrial",
+    "ocean_terra",
     "lava_world",
     "desert_world",
 )
@@ -237,6 +265,7 @@ class BackgroundDirector:
                 )
 
         # Asteroid clusters of 2-4 individually sized and rotated base rocks
+        # Smallest rocks stay clearly readable (>= ~20 px) and largest match a small planet (~48 px)
         props: list[BackgroundProp] = []
         if rng.random() < self.biome.asteroid_density:
             cluster_count = rng.randint(2, 4)
@@ -245,30 +274,29 @@ class BackgroundDirector:
             base_angle = rng.uniform(0.0, math.tau)
             placed: list[tuple[float, float, float]] = []
             for idx in range(cluster_count):
-                # Mix smaller fragments and larger rocks so each cluster feels organic
                 if idx == 0:
-                    a_scale = rng.uniform(0.38, 0.72)
+                    a_scale = rng.uniform(0.84, MAX_ASTEROID_SCALE)
                 else:
-                    a_scale = rng.uniform(0.18, 0.54)
-                radius_est = 96.0 * a_scale * 0.42
+                    a_scale = rng.uniform(MIN_ASTEROID_SCALE, 1.04)
+                radius_est = (ASTEROID_VISIBLE_BASE_PX * 0.5) * a_scale
                 ang = base_angle + idx * (math.tau / cluster_count) + rng.uniform(-0.38, 0.38)
                 dist = (
-                    rng.uniform(6.0, 18.0)
+                    rng.uniform(8.0, 20.0)
                     if idx == 0
-                    else rng.uniform(28.0, 68.0)
+                    else rng.uniform(36.0, 76.0)
                 )
-                ax = max(24.0, min(LOGICAL_WIDTH - 24.0, cx + math.cos(ang) * dist))
-                ay = max(22.0, min(CHUNK_HEIGHT - 22.0, cy + math.sin(ang) * dist))
+                ax = max(28.0, min(LOGICAL_WIDTH - 28.0, cx + math.cos(ang) * dist))
+                ay = max(24.0, min(CHUNK_HEIGHT - 24.0, cy + math.sin(ang) * dist))
                 # Nudge apart if overlapping an already-placed cluster member
                 for px_c, py_c, pr_c in placed:
-                    min_sep = radius_est + pr_c + 8.0
+                    min_sep = radius_est + pr_c + 10.0
                     dx_c, dy_c = ax - px_c, ay - py_c
                     d_c = math.hypot(dx_c, dy_c)
                     if d_c < min_sep:
                         push = min_sep - d_c
                         ux, uy = (dx_c / d_c, dy_c / d_c) if d_c > 1e-3 else (math.cos(ang), math.sin(ang))
-                        ax = max(24.0, min(LOGICAL_WIDTH - 24.0, ax + ux * push))
-                        ay = max(22.0, min(CHUNK_HEIGHT - 22.0, ay + uy * push))
+                        ax = max(28.0, min(LOGICAL_WIDTH - 28.0, ax + ux * push))
+                        ay = max(24.0, min(CHUNK_HEIGHT - 24.0, ay + uy * push))
                 placed.append((ax, ay, radius_est))
                 spin_dir = -1.0 if rng.random() < 0.5 else 1.0
                 props.append(
@@ -285,24 +313,29 @@ class BackgroundDirector:
                     )
                 )
 
-        # Diverse planet types spanning small dwarf worlds to giants, with 0-2 moons
+        # Procedural planets: min 48 px (1.0x ship), median 72 px (1.5x ship), max 144 px (3.0x ship)
         spawn_primary = chunk_index % 3 == 1 and rng.random() < 0.72
         spawn_small_distant = (chunk_index % 3 == 2) and rng.random() < 0.34
         if spawn_primary or spawn_small_distant:
-            variant = rng.choice(PLANET_VARIANTS)
             if spawn_small_distant:
-                p_scale = rng.uniform(0.22, 0.44)
-            elif variant == "terran_moon":
-                p_scale = rng.uniform(0.26, 0.74)
-            elif variant in ("ringed_gas", "ice_giant"):
-                p_scale = rng.uniform(0.55, 1.72)
+                p_scale = rng.uniform(MIN_PLANET_SCALE, MEDIAN_PLANET_SCALE - 0.02)
+            elif rng.random() < 0.28:
+                p_scale = rng.uniform(MIN_PLANET_SCALE, MEDIAN_PLANET_SCALE)
             else:
-                p_scale = rng.uniform(0.28, 1.62)
+                p_scale = rng.triangular(MEDIAN_PLANET_SCALE, MAX_PLANET_SCALE, 0.88)
+            p_scale = max(MIN_PLANET_SCALE, min(MAX_PLANET_SCALE, p_scale))
+
+            variant = (
+                rng.choice(DWARF_PLANET_VARIANTS)
+                if p_scale < 0.72
+                else rng.choice(PLANET_VARIANTS)
+            )
+            variant_seed = rng.randint(0, 2)
 
             moons: list[MoonProp] = []
-            if p_scale >= 0.34:
+            if p_scale >= 0.56:
                 moon_roll = rng.random()
-                moon_count = 2 if moon_roll < 0.24 else (1 if moon_roll < 0.64 else 0)
+                moon_count = 2 if moon_roll < 0.26 else (1 if moon_roll < 0.68 else 0)
                 base_moon_angle = rng.uniform(0.0, 360.0)
                 for m_idx in range(moon_count):
                     m_dist = (
@@ -317,7 +350,7 @@ class BackgroundDirector:
                             distance_mult=round(m_dist, 3),
                             angle_deg=round(m_ang, 2),
                             orbit_speed=round(m_dir * rng.uniform(5.0, 14.0), 2),
-                            scale=round(rng.uniform(0.18, 0.32), 3),
+                            scale=round(rng.uniform(0.19, 0.30), 3),
                             color_hex=rng.choice(MOON_PALETTES),
                         )
                     )
@@ -325,13 +358,14 @@ class BackgroundDirector:
             props.append(
                 BackgroundProp(
                     kind="planet",
-                    x=rng.uniform(72.0, LOGICAL_WIDTH - 72.0),
+                    x=rng.uniform(76.0, LOGICAL_WIDTH - 76.0),
                     y=rng.uniform(85.0, CHUNK_HEIGHT - 85.0),
                     scale=round(p_scale, 3),
                     layer=1,
                     variant=variant,
                     rotation=round(rng.uniform(-22.0, 22.0), 2),
                     moons=tuple(moons),
+                    cluster_id=variant_seed,
                 )
             )
 

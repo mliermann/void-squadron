@@ -43,11 +43,13 @@ from void_squadron.generation.background import (
     ASTEROID_SPEED_MULT,
     CHUNK_HEIGHT,
     NEBULA_SPEED_MULT,
+    PLANET_BASE_DIAMETER_PX,
     PLANET_SPEED_MULT,
     BackgroundProp,
     NebulaPatch,
     star_speed_mult,
 )
+from void_squadron.generation.planet_tex import generate_terrestrial_planet_rgba
 from void_squadron.persistence.store import (
     HighScoreEntry,
     load_high_scores,
@@ -632,24 +634,24 @@ class VoidSquadronWindow(arcade.Window):
                 if fp.exists():
                     self._textures[f"{enemy.id}:{faction}"] = arcade.load_texture(str(fp))
 
-        # Environment props for parallax background chunks
+        # Environment props: asteroid sprite + procedural 3D terrestrial planet textures
         asteroid_path = ASSETS_ROOT / "sprites/environment/asteroids_pngs_asteroid_01_-_base.png"
         if asteroid_path.exists():
             self._textures["prop:asteroid"] = arcade.load_texture(str(asteroid_path))
 
-        for tex_key, rel in (
-            ("prop:planet:earth", "sprites/environment/planets_pngs_earth-like_planet.png"),
-            ("prop:planet:terran_moon", "sprites/environment/planets_pngs_earth-like_planet_-_without_back_glow.png"),
-        ):
-            pp = ASSETS_ROOT / rel
-            if pp.exists():
-                try:
-                    sheet = arcade.load_spritesheet(str(pp))
-                    frames = sheet.get_texture_grid(size=(96, 96), columns=1, count=1)
-                    if frames:
-                        self._textures[tex_key] = frames[0]
-                except Exception:
-                    pass
+        try:
+            from arcade.texture import ImageData
+            from PIL import Image
+
+            for p_var in ("terrestrial", "ocean_terra"):
+                for p_seed in range(3):
+                    rgba = generate_terrestrial_planet_rgba(p_var, p_seed, size=96)
+                    pil_img = Image.frombytes("RGBA", (96, 96), rgba)
+                    self._textures[f"prop:planet:{p_var}:{p_seed}"] = arcade.Texture(
+                        ImageData(pil_img, hash=f"proc_planet_{p_var}_{p_seed}")
+                    )
+        except Exception:
+            pass
 
         # Pickup icons (32x32 frame 0 from horizontal sprite strips)
         for pid, spec in self.sim.content.pickups.items():
@@ -1290,8 +1292,8 @@ class VoidSquadronWindow(arcade.Window):
         )
 
     def _draw_planet(self, prop: BackgroundProp, sx: float, sy: float, scale: float) -> None:
-        size = 96.0 * prop.scale * scale
-        radius = size * 0.44
+        size = PLANET_BASE_DIAMETER_PX * prop.scale * scale
+        radius = size * 0.5
         variant = prop.variant
         orbit_tilt = math.radians(prop.rotation - 14.0)
         oct_c, oct_s = math.cos(orbit_tilt), math.sin(orbit_tilt)
@@ -1305,7 +1307,7 @@ class VoidSquadronWindow(arcade.Window):
             ly = math.sin(ang) * orbit_ry
             mx = sx + lx * oct_c - ly * oct_s
             my = sy + lx * oct_s + ly * oct_c
-            m_rad = max(2.2 * scale, radius * moon.scale)
+            m_rad = max(5.5 * scale, min(20.0 * scale, radius * moon.scale))
             depth = math.sin(ang)  # > 0 means behind the planet disc
             moon_positions.append((mx, my, m_rad, depth, moon.color_hex, idx))
             arcade.draw_ellipse_outline(
@@ -1323,18 +1325,48 @@ class VoidSquadronWindow(arcade.Window):
                 self._draw_moon(mx, my, m_rad, m_hex, idx)
 
         drew_sprite = False
-        if variant in ("earth", "terran_moon"):
-            ptex = self._textures.get(f"prop:planet:{variant}") or self._textures.get("prop:planet:earth")
+        if variant in ("terrestrial", "ocean_terra", "earth"):
+            tex_var = "ocean_terra" if variant == "ocean_terra" else "terrestrial"
+            tex_seed = prop.cluster_id % 3
+            ptex = (
+                self._textures.get(f"prop:planet:{tex_var}:{tex_seed}")
+                or self._textures.get(f"prop:planet:{tex_var}:0")
+            )
             if ptex:
+                # Globe disc occupies 0.87 of the procedural 96x96 canvas (leaving 13% for limb glow)
+                tex_draw_sz = size / 0.87
                 arcade.draw_texture_rect(
                     ptex,
-                    arcade.XYWH(sx, sy, size, size),
+                    arcade.XYWH(sx, sy, tex_draw_sz, tex_draw_sz),
                     angle=prop.rotation,
-                    pixelated=True,
+                    pixelated=False,
                 )
                 drew_sprite = True
 
-        if not drew_sprite and variant == "ringed_gas":
+        if not drew_sprite and variant in ("terrestrial", "ocean_terra", "earth"):
+            # Procedural vector fallback for terrestrial planets
+            ocean_col = (18, 108, 164) if variant == "ocean_terra" else (22, 88, 164)
+            land_col = (44, 152, 98) if variant == "ocean_terra" else (52, 138, 72)
+            arcade.draw_circle_filled(sx, sy, radius * 1.09, (86, 194, 255, 42))
+            arcade.draw_circle_filled(sx, sy, radius, ocean_col)
+            arcade.draw_ellipse_filled(
+                sx - radius * 0.16, sy + radius * 0.12, radius * 0.78, radius * 0.56,
+                land_col, tilt_angle=prop.rotation + 18.0,
+            )
+            arcade.draw_ellipse_filled(
+                sx + radius * 0.20, sy - radius * 0.18, radius * 0.54, radius * 0.36,
+                (96, 128, 68), tilt_angle=prop.rotation - 14.0,
+            )
+            arcade.draw_ellipse_filled(
+                sx, sy + radius * 0.72, radius * 0.74, radius * 0.24,
+                (238, 246, 255, 210), tilt_angle=prop.rotation,
+            )
+            arcade.draw_ellipse_filled(
+                sx - radius * 0.08, sy + radius * 0.24, radius * 1.35, radius * 0.22,
+                (248, 252, 255, 115), tilt_angle=prop.rotation + 12.0,
+            )
+            arcade.draw_circle_filled(sx + radius * 0.28, sy - radius * 0.16, radius * 0.78, (8, 16, 36, 115))
+        elif not drew_sprite and variant == "ringed_gas":
             # Back ring arc, warm gas giant body with bands, and front ring rim
             arcade.draw_ellipse_outline(
                 sx, sy, radius * 3.1, radius * 0.85, (217, 179, 130, 145),
@@ -1646,10 +1678,10 @@ class VoidSquadronWindow(arcade.Window):
                             col = (star_rgb[0], star_rgb[1], star_rgb[2], int(star.alpha * 255))
                             arcade.draw_circle_filled(sx_s, sy_s, max(1.0, star.size * scale * 0.95), col)
 
-            # Pass 3: planets entering gradually from above and exiting below (accounts for outer rings)
+            # Pass 3: planets entering gradually from above and exiting below (accounts for outer rings & moons)
             planet_scroll = scroll * PLANET_SPEED_MULT
             for chunk in sim.background.chunks_for_layer(
-                PLANET_SPEED_MULT, margin_bottom=260.0, margin_top=260.0
+                PLANET_SPEED_MULT, margin_bottom=280.0, margin_top=280.0
             ):
                 chunk_origin = chunk.chunk_index * CHUNK_HEIGHT
                 for prop in chunk.props:
@@ -1657,24 +1689,24 @@ class VoidSquadronWindow(arcade.Window):
                         continue
                     py_log = chunk_origin + prop.y - planet_scroll
                     max_moon = max((m.distance_mult for m in prop.moons), default=1.0)
-                    half_h = 96.0 * prop.scale * max(0.85, max_moon * 0.65)
+                    half_h = (PLANET_BASE_DIAMETER_PX * 0.5 * prop.scale) * max(1.6, max_moon + 0.35)
                     if -half_h <= py_log <= LOGICAL_HEIGHT + half_h:
                         px_s, py_s, _ = self._to_screen(prop.x, py_log)
                         self._draw_planet(prop, px_s, py_s, scale)
 
-            # Pass 4: shrunk rotating asteroids entering smoothly from above and exiting below
+            # Pass 4: rotating asteroid clusters entering smoothly from above and exiting below
             asteroid_scroll = scroll * ASTEROID_SPEED_MULT
             atex = self._textures.get("prop:asteroid")
             if atex:
                 for chunk in sim.background.chunks_for_layer(
-                    ASTEROID_SPEED_MULT, margin_bottom=96.0, margin_top=96.0
+                    ASTEROID_SPEED_MULT, margin_bottom=115.0, margin_top=115.0
                 ):
                     chunk_origin = chunk.chunk_index * CHUNK_HEIGHT
                     for prop in chunk.props:
                         if prop.kind != "asteroid":
                             continue
                         py_log = chunk_origin + prop.y - asteroid_scroll
-                        half_h = 96.0 * prop.scale * 0.72
+                        half_h = 96.0 * prop.scale * 0.65
                         if -half_h <= py_log <= LOGICAL_HEIGHT + half_h:
                             px_s, py_s, _ = self._to_screen(prop.x, py_log)
                             size = 96.0 * prop.scale * scale

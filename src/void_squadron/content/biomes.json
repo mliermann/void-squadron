@@ -84,7 +84,7 @@
       "scale": "dorian",
       "factionWeights": { "klaed": 0.15, "nairan": 0.25, "nautolan": 0.6 },
       "transitionStyle": "aurora_shift",
-      "backgroundSprite": "sprites/environment/planets_pngs_earth-like_planet.png"
+      "backgroundSprite": "sprites/environment/backgrounds_pngs_split_up_starry_background_-_layer_x_-rotary_star.png"
     },
     {
       "id": "black_hole_outskirts",

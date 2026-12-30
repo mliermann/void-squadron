@@ -251,7 +251,7 @@ export function SystemsSection() {
           </div>
           <div className="bg-[#111827] border border-slate-800 rounded-lg px-5 py-3.5 text-xs text-slate-400">
             <span className="font-semibold text-slate-200">Procedural Starfield Backdrop:</span>{' '}
-            Every biome generates dwarf-to-giant planets with 0–2 orbiting moons, four distinct nebula &amp; galaxy morphologies, and 2–4 rock asteroid clusters.
+            Every biome generates procedural terrestrial &amp; giant planets (48–144 px, 72 px median) with 0–2 scaled orbiting moons, four distinct nebula &amp; galaxy morphologies, and 2–4 rock asteroid clusters (capped at small-planet size).
           </div>
         </div>
       )}

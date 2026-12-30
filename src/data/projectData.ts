@@ -10,7 +10,7 @@ export const contentFormations = formationsJson.formations;
 export const contentBiomes = biomesJson.biomes;
 export const assetManifest = manifestJson;
 
-export const CONTENT_HASH = 'daa388a0c8c6ba86';
+export const CONTENT_HASH = '3dd86221a3620cd4';
 
 export function assetUrl(pathFromRoot: string): string {
   const base = import.meta.env.BASE_URL || '/';
@@ -41,7 +41,7 @@ export const roadmapPhases: RoadmapPhase[] = [
     codeStatus: 'Verified',
     verificationStatus: 'Content & manifest validator passed (199 PNGs)',
     summary: 'uv packaging targeting Python 3.12+ and Arcade 3.3.3, GitHub Actions CI, MIT license, and verified Foozle Void CC0 manifest with SHA-256 hashes.',
-    deliverables: ['pyproject.toml & .python-version', '188 curated runtime PNGs copied', 'tools/validate_content.py passing'],
+    deliverables: ['pyproject.toml & .python-version', '186 curated runtime PNGs (2 planet sheets retired)', 'tools/validate_content.py passing'],
   },
   {
     id: 'p1',
@@ -67,8 +67,8 @@ export const roadmapPhases: RoadmapPhase[] = [
     title: 'Procedural Stages & Starfields',
     codeStatus: 'Verified',
     verificationStatus: 'Chunk & property tests passing across 120+ chunks',
-    summary: 'Seeded StageDirector cycling six biomes with dynamic early-clear wave advancement, planets from dwarf to giant with 0–2 moons, distinct nebulae & galaxies, and 2–4 rock asteroid clusters.',
-    deliverables: ['4 independent RNG streams', '4 nebula + 4 galaxy variants + moons', 'Hard caps: 250 bullets / 80 enemies'],
+    summary: 'Seeded StageDirector cycling six biomes with smooth boss patrols, procedural 3D terrestrial planets (48–144px, median 72px) with 0–2 moons, nebulae & galaxies, and 2–4 rock asteroid clusters.',
+    deliverables: ['4 independent RNG streams', 'Procedural terrestrial globes + moons', 'Hard caps: 250 bullets / 80 enemies'],
   },
   {
     id: 'p4',
@@ -178,7 +178,7 @@ export const verificationCommands: CommandEntry[] = [
     category: 'Tools & Build',
     label: 'Validate JSON schemas & sprites',
     cmd: 'uv run python tools/validate_content.py',
-    note: 'Verifies weapons, enemies, formations, biomes, and all 188 sprite files (hash daa388a0c8c6ba86).',
+    note: 'Verifies weapons, enemies, formations, biomes, and all 186 sprite files (hash 3dd86221a3620cd4).',
   },
   {
     category: 'Test & Lint',

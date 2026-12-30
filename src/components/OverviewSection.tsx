@@ -39,8 +39,8 @@ export function OverviewSection({ onOpenManual, onOpenFlyer, onSelectTab }: Over
             A late-1980s style vertical-scrolling space shooter engineered with a pure 60 Hz
             headless simulation core, four isolated RNG streams, four autopilot skill profiles with
             6 Hz telemetry &amp; RLE visual replay, three balanced difficulties, cascading mine
-            chain blasts, rich multi-moon/galaxy/asteroid-cluster starfields, and 188 curated Foozle
-            Void sprites.
+            chain blasts, rich procedural terrestrial planets/moons/galaxies/asteroid clusters, and{' '}
+            {assetManifest.runtimePngs} curated Foozle Void sprites.
           </p>
 
           <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -69,7 +69,7 @@ export function OverviewSection({ onOpenManual, onOpenFlyer, onSelectTab }: Over
 
           <p className="text-xs text-slate-400 max-w-xl leading-relaxed">
             Verification status: content validator (hash <span className="font-mono text-slate-300">{CONTENT_HASH}</span>),
-            all 41 headless unit/integration tests, and 120-run batch balance sweeps pass in Python.
+            all 42 headless unit/integration tests, and 120-run batch balance sweeps pass in Python.
             OpenGL window rendering, live sound playback, and human reference sessions run on a local
             desktop via <span className="font-mono text-slate-300">uv run void-squadron</span>.
           </p>
@@ -156,7 +156,7 @@ export function OverviewSection({ onOpenManual, onOpenFlyer, onSelectTab }: Over
           <div className="text-xs text-slate-400 mt-1">Weapons/pickups &amp; seeded biomes</div>
         </div>
         <div>
-          <div className="text-3xl font-bold text-slate-50 font-mono tabular-nums">41 / 120</div>
+          <div className="text-3xl font-bold text-slate-50 font-mono tabular-nums">42 / 120</div>
           <div className="text-xs text-slate-400 mt-1">Passing Python tests / batch telemetry runs</div>
         </div>
       </section>
@@ -207,9 +207,10 @@ export function OverviewSection({ onOpenManual, onOpenFlyer, onSelectTab }: Over
           <div className="space-y-2">
             <h3 className="text-base font-semibold text-slate-100">Recent Combat &amp; Visual Upgrades</h3>
             <p className="text-sm text-slate-400 leading-relaxed">
-              Continuous 2D motion across all 10 enemy types, untriggered mines that fade (40%),
-              implode inward (30%), or chain-detonate across an 84px radius (30%), and parallax starfields
-              with 1–2 orbiting moons, 4 nebula + 4 galaxy styles, and 2–4 rock asteroid clusters.
+              Smooth boss patrols &amp; continuous 2D motion across all 10 enemy types, untriggered mines
+              that fade (40%), implode inward (30%), or chain-detonate across an 84px radius (30%), and
+              parallax starfields with procedural 3D terrestrial planets (48–144px), 1–2 orbiting moons,
+              4 nebula + 4 galaxy styles, and 2–4 rock asteroid clusters.
             </p>
           </div>
           <div className="space-y-2">

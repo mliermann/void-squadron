@@ -79,5 +79,5 @@ packages = ["void_squadron"]
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
-module = ["arcade.*", "pyglet.*"]
+module = ["arcade.*", "pyglet.*", "PIL.*"]
 ignore_missing_imports = true

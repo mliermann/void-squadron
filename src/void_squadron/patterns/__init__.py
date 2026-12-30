@@ -65,13 +65,23 @@ def update_enemy_position(enemy: EnemyEntity, dt: float, player_x: float) -> Non
         target_y = 575.0 if enemy.is_boss else 545.0
         amplitude = 115.0 if enemy.is_boss else 135.0
         speed_f = 0.65 + (enemy.phase - 1) * 0.16
-        if enemy.y > target_y:
+
+        if not enemy.patrol_entered:
             enemy.y -= enemy.speed * dt
-            entry_blend = max(0.0, min(1.0, (740.0 - enemy.y) / 160.0))
+            if enemy.y <= target_y + 8.0:
+                enemy.patrol_entered = True
+            raw_u = max(0.0, min(1.0, (target_y + 160.0 - enemy.y) / 160.0))
+            entry_blend = raw_u * raw_u * (3.0 - 2.0 * raw_u)
         else:
             entry_blend = 1.0
-            enemy.y = target_y + math.sin(t * 1.35) * 12.0
-        enemy.x = LOGICAL_WIDTH * 0.5 + math.sin(t * speed_f) * amplitude * entry_blend
+            enemy.patrol_hover_phase += 1.35 * dt
+            hover_amp = min(1.0, enemy.patrol_hover_phase / 1.2) * 14.0
+            desired_y = target_y - math.sin(enemy.patrol_hover_phase) * hover_amp
+            enemy.y += (desired_y - enemy.y) * min(1.0, dt * 5.0)
+
+        enemy.patrol_phase += speed_f * entry_blend * dt
+        desired_x = LOGICAL_WIDTH * 0.5 + math.sin(enemy.patrol_phase) * amplitude * entry_blend
+        enemy.x += (desired_x - enemy.x) * min(1.0, dt * 8.0)
     else:
         enemy.y -= enemy.speed * dt
 

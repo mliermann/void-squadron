@@ -147,3 +147,33 @@ def test_all_enemy_archetypes_move_continuously() -> None:
         if arch_id == "sniper":
             # Sniper must retreat cleanly rather than deadlocking at y=540
             assert e.y > 760.0
+
+
+def test_boss_patrol_is_smooth_across_entry_and_phase_changes() -> None:
+    for is_boss, start_y in ((True, 800.0), (False, 784.0)):
+        e = _make_enemy(
+            movement="boss_patrol",
+            x=240.0,
+            y=start_y,
+            phase=1,
+            is_boss=is_boss,
+        )
+        e.speed = 42.0 if is_boss else 48.0
+        prev_dx = 0.0
+        prev_dy = 0.0
+        max_step = 0.0
+        max_accel = 0.0
+        for tick in range(1200):
+            if tick in (360, 620, 880):
+                e.phase = min(4, e.phase + 1)
+            px, py = e.x, e.y
+            update_enemy_position(e, 1.0 / 60.0, player_x=240.0)
+            dx = e.x - px
+            dy = e.y - py
+            max_step = max(max_step, math.hypot(dx, dy))
+            if tick > 0:
+                max_accel = max(max_accel, math.hypot(dx - prev_dx, dy - prev_dy))
+            prev_dx, prev_dy = dx, dy
+        assert max_step < 3.5, f"jagged boss velocity step: {max_step}"
+        assert max_accel < 0.4, f"jagged boss acceleration spike: {max_accel}"
+

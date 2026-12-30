@@ -78,6 +78,9 @@ class EnemyEntity:
     spawn_tick: int = 0
     damage_taken: int = 0
     phase_armor_timer: float = 0.0
+    patrol_phase: float = 0.0
+    patrol_hover_phase: float = 0.0
+    patrol_entered: bool = False
 
 
 @dataclass(slots=True)
