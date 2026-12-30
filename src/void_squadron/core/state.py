@@ -205,6 +205,7 @@ class GameSimulation:
     def set_difficulty(self, difficulty: Difficulty) -> None:
         self.difficulty = difficulty
         if self.phase in (GamePhase.TITLE, GamePhase.GAME_OVER):
+            self.next_extra_life = self._compute_next_extra_life()
             preview_streams = SeededStreams.from_seed(self.seed)
             self.schedule = build_stage_schedule(
                 1,
@@ -213,6 +214,43 @@ class GameSimulation:
                 difficulty=self.difficulty.value,
             )
             self.background.set_biome(self.schedule.biome)
+
+    def _check_extra_life_thresholds(self) -> None:
+        if self.score < self.next_extra_life:
+            return
+        crossed_threshold = self.next_extra_life
+        if not self._stage_extra_life_awarded:
+            self.player.lives = min(MAX_LIVES, self.player.lives + 1)
+            self._stage_extra_life_awarded = True
+            self._stage_extra_lives += 1
+            self.events.emit(
+                GameEvent(
+                    EventKind.EXTRA_LIFE,
+                    self.tick,
+                    self.player.x,
+                    self.player.y,
+                    value=crossed_threshold,
+                    tag="score_threshold",
+                )
+            )
+            if self.recorder is not None:
+                self.recorder.record_event(
+                    "extra_life",
+                    self.tick,
+                    stage=self.stage_index,
+                    score=self.score,
+                    lives=self.player.lives,
+                    threshold=crossed_threshold,
+                )
+        while self.score >= self.next_extra_life:
+            self._extra_life_index += 1
+            self.next_extra_life = self._compute_next_extra_life()
+
+    def _add_score(self, points: int) -> None:
+        if points <= 0:
+            return
+        self.score += points
+        self._check_extra_life_thresholds()
 
     def cycle_difficulty(self, delta: int = 1) -> Difficulty:
         idx = DIFFICULTY_ORDER.index(self.difficulty)
@@ -975,7 +1013,7 @@ class GameSimulation:
                 alive_comps[0].hp -= dmg
                 if alive_comps[0].hp <= 0:
                     alive_comps[0].destroyed = True
-                    self.score += 750
+                    self._add_score(750)
         if enemy.max_phases > 1 and enemy.hp > 0:
             ratio = enemy.hp / max(1, enemy.max_hp)
             new_phase = min(enemy.max_phases, 1 + int((1.0 - ratio) * enemy.max_phases))
@@ -1022,25 +1060,7 @@ class GameSimulation:
         self.combo += 1
         self.combo_timer = 4.0
         gained = int(round(enemy.score_value * self.multiplier))
-        self.score += gained
-        if self.score >= self.next_extra_life:
-            if not self._stage_extra_life_awarded:
-                self.player.lives = min(MAX_LIVES, self.player.lives + 1)
-                self._stage_extra_life_awarded = True
-                self._stage_extra_lives += 1
-                self.events.emit(GameEvent(EventKind.EXTRA_LIFE, self.tick, self.player.x, self.player.y))
-                if self.recorder is not None:
-                    self.recorder.record_event(
-                        "extra_life",
-                        self.tick,
-                        stage=self.stage_index,
-                        score=self.score,
-                        lives=self.player.lives,
-                        threshold=self.next_extra_life,
-                    )
-            while self.score >= self.next_extra_life:
-                self._extra_life_index += 1
-                self.next_extra_life = self._compute_next_extra_life()
+        self._add_score(gained)
 
         self.kills_since_drop += 0.5 if enemy.archetype_id == "swarm_drone" else 1.0
         drop_chance = 0.08 if self.difficulty == Difficulty.VETERAN else 0.105
@@ -1086,10 +1106,10 @@ class GameSimulation:
             self.boss_defeated = True
             self.screen_shake = 10.0
             if not self.player.hit_this_stage:
-                self.score += 5000
+                self._add_score(5000)
             bomb_bonus = self.player.bombs * 1000
             if bomb_bonus > 0:
-                self.score += bomb_bonus
+                self._add_score(bomb_bonus)
             self.events.emit(GameEvent(EventKind.BOSS_DEFEATED, self.tick, enemy.x, enemy.y))
             self.events.emit(GameEvent(EventKind.STAGE_CLEAR, self.tick, value=self.stage_index))
             if self.recorder is not None:
@@ -1270,7 +1290,7 @@ class GameSimulation:
         elif pickup_id == "speed_boost":
             p.speed_timer = spec.duration_seconds
         elif pickup_id == "score_bonus":
-            self.score += int(round(1000 * self.multiplier))
+            self._add_score(int(round(1000 * self.multiplier)))
         elif pickup_id == "repair_life":
             if p.lives >= MAX_LIVES:
                 is_overflow = True
@@ -1279,7 +1299,7 @@ class GameSimulation:
 
         if is_overflow:
             bonus = int(round(500 * self.multiplier))
-            self.score += bonus
+            self._add_score(bonus)
             self._pickup_overflow_count += 1
             if self.recorder is not None:
                 self.recorder.record_event(

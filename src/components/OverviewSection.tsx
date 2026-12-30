@@ -38,9 +38,9 @@ export function OverviewSection({ onOpenManual, onOpenFlyer, onSelectTab }: Over
           <p className="text-base text-slate-300 leading-relaxed max-w-2xl">
             A late-1980s style vertical-scrolling space shooter engineered with a pure 60 Hz
             headless simulation core, four isolated RNG streams, four autopilot skill profiles with
-            6 Hz telemetry &amp; RLE visual replay, three balanced difficulties, cascading mine
-            chain blasts, rich procedural terrestrial planets/moons/galaxies/asteroid clusters, and{' '}
-            {assetManifest.runtimePngs} curated Foozle Void sprites.
+            6 Hz telemetry &amp; RLE visual replay, three balanced difficulties with live 1UP score
+            thresholds, cascading mine chain blasts, procedural 1980s space-synth music &amp; SFX,
+            rich procedural starfields, and {assetManifest.runtimePngs} curated Foozle Void sprites.
           </p>
 
           <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -69,8 +69,8 @@ export function OverviewSection({ onOpenManual, onOpenFlyer, onSelectTab }: Over
 
           <p className="text-xs text-slate-400 max-w-xl leading-relaxed">
             Verification status: content validator (hash <span className="font-mono text-slate-300">{CONTENT_HASH}</span>),
-            all 42 headless unit/integration tests, and 120-run batch balance sweeps pass in Python.
-            OpenGL window rendering, live sound playback, and human reference sessions run on a local
+            headless simulation/sequencer test suite (44 tests total), and 120-run batch balance sweeps pass in Python.
+            OpenGL window rendering, live stereo space-synth playback, and human reference sessions run on a local
             desktop via <span className="font-mono text-slate-300">uv run void-squadron</span>.
           </p>
         </div>
@@ -156,8 +156,8 @@ export function OverviewSection({ onOpenManual, onOpenFlyer, onSelectTab }: Over
           <div className="text-xs text-slate-400 mt-1">Weapons/pickups &amp; seeded biomes</div>
         </div>
         <div>
-          <div className="text-3xl font-bold text-slate-50 font-mono tabular-nums">42 / 120</div>
-          <div className="text-xs text-slate-400 mt-1">Passing Python tests / batch telemetry runs</div>
+          <div className="text-3xl font-bold text-slate-50 font-mono tabular-nums">44 / 120</div>
+          <div className="text-xs text-slate-400 mt-1">Python test suite / batch telemetry runs</div>
         </div>
       </section>
 
@@ -205,12 +205,12 @@ export function OverviewSection({ onOpenManual, onOpenFlyer, onSelectTab }: Over
             </p>
           </div>
           <div className="space-y-2">
-            <h3 className="text-base font-semibold text-slate-100">Recent Combat &amp; Visual Upgrades</h3>
+            <h3 className="text-base font-semibold text-slate-100">Combat, Audio &amp; Extra-Life Polish</h3>
             <p className="text-sm text-slate-400 leading-relaxed">
-              Smooth boss patrols &amp; continuous 2D motion across all 10 enemy types, untriggered mines
-              that fade (40%), implode inward (30%), or chain-detonate across an 84px radius (30%), and
-              parallax starfields with procedural 3D terrestrial planets (48–144px), 1–2 orbiting moons,
-              4 nebula + 4 galaxy styles, and 2–4 rock asteroid clusters.
+              Live stereo 1980s space-synth stems shift across calm, 6 biome-keyed wave themes,
+              mini-boss, and flagship battles. Every score path checks difficulty-scaled 1UP
+              thresholds with HUD <span className="font-mono text-slate-200">1UP</span> targets, chime
+              SFX &amp; banners, alongside moving enemies, cascading 84px mine blasts, and 3D worlds.
             </p>
           </div>
           <div className="space-y-2">

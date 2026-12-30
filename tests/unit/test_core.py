@@ -151,6 +151,47 @@ def test_escalating_extra_life_stage_cap_and_overflow_and_bomb_bonus() -> None:
     assert arc.score >= score_pre_clear + expected_boss_pts + 3000
 
 
+def test_extra_life_triggered_across_all_score_sources() -> None:
+    from void_squadron.core.events import EventKind
+    from void_squadron.generation.stage_director import SpawnEvent
+
+    # set_difficulty on title syncs displayed next_extra_life
+    sim = GameSimulation(seed=19, difficulty=Difficulty.ARCADE)
+    assert sim.next_extra_life == 100_000
+    sim.set_difficulty(Difficulty.CASUAL)
+    assert sim.next_extra_life == 75_000
+    sim.set_difficulty(Difficulty.VETERAN)
+    assert sim.next_extra_life == 220_000
+
+    # Crossing threshold via score_bonus pickup awards +1 life and emits threshold event value
+    sim.set_difficulty(Difficulty.ARCADE)
+    sim.start_run()
+    sim.score = 99_500
+    sim.events.drain()
+    sim._apply_pickup("score_bonus")
+    assert sim.score >= 100_000
+    assert sim.player.lives == 4
+    assert sim.next_extra_life == 250_000
+    extra_evs = [ev for ev in sim.events.drain() if ev.kind == EventKind.EXTRA_LIFE]
+    assert len(extra_evs) == 1 and extra_evs[0].value == 100_000
+
+    # Crossing next threshold on Stage 2 via bomb reserve / flawless stage clear bonus also awards 1UP
+    sim._load_stage(2)
+    sim.score = 246_000
+    sim.player.bombs = 2
+    sim.player.hit_this_stage = False
+    sim.events.drain()
+    sim._spawn_enemy(SpawnEvent(0.0, "stage_boss", "klaed", 240.0, 560.0, is_boss=True))
+    boss = sim.active_boss
+    assert boss is not None
+    sim._destroy_enemy(boss, weapon_source="primary_laser")
+    assert sim.player.lives == 5
+    assert sim.next_extra_life == 500_000
+    stage2_1ups = [ev for ev in sim.events.drain() if ev.kind == EventKind.EXTRA_LIFE]
+    assert len(stage2_1ups) == 1 and stage2_1ups[0].value == 250_000
+
+
+
 def test_untriggered_mine_expiry_distribution_and_outcomes() -> None:
     from void_squadron.core.constants import FIXED_DT, MINE_FADE_SECONDS, MINE_PRIME_SECONDS
     from void_squadron.core.events import EventKind

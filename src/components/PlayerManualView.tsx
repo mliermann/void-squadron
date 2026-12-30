@@ -136,9 +136,9 @@ export function PlayerManualView() {
           <section className="space-y-1">
             <h3 className="font-bold text-fuchsia-400">Scoring, Recovery &amp; Mine Hazards</h3>
             <p>
-              Extra lives unlock at difficulty-scaled thresholds (Arcade: 100k / 250k / 500k / 850k,
-              max 1 per stage). Tier 2 weapons are preserved on Stage 1 hits. Clearing a stage awards
-              +5,000 no-hit bonus plus +1,000 per reserve bomb; maxed pickups award +500×multiplier.
+              Extra lives unlock at difficulty-scaled thresholds (Casual: 75k+, Arcade: 100k / 250k / 500k / 850k,
+              Veteran: 220k+; max 1 per stage) across kills, pickups, boss components, and stage bonuses, with live
+              HUD 1UP targets and stereo space-synth stems adapting across calm, biome waves, and boss fights.
               Untriggered mines expire by fading harmlessly (40%), imploding (30%), or priming a
               telegraphed 84px blast (30%) that damages nearby ships and chains other mines.
             </p>
@@ -227,9 +227,10 @@ export function PlayerManualView() {
                   battlecruisers, and multi-phase Dreadnoughts across six parallax biomes.
                 </p>
                 <p>
-                  <strong className="text-cyan-300">Score &amp; Extra Lives:</strong> Rapid kills build
-                  to an 8.0× multiplier. Earn a 5,000-point no-hit bonus plus 1,000 per reserve bomb on
-                  stage clear, overflow bonuses (+500×), and difficulty-scaled extra lives (1/stage cap).
+                  <strong className="text-cyan-300">Score, 1UP &amp; Space Synth:</strong> Rapid kills build
+                  to an 8.0× multiplier. Track your next bonus ship on the HUD <span className="font-mono text-amber-300">1UP</span> gauge
+                  across all score bonuses, while procedural stereo synthwave stems dynamically escalate
+                  between corridors, mini-bosses, and flagship duels (M mutes).
                 </p>
               </div>
             </div>

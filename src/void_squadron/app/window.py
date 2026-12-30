@@ -9,7 +9,7 @@ from pathlib import Path
 
 import arcade
 
-from void_squadron.audio.cache import SFX_NAMES, ensure_audio_cache
+from void_squadron.audio.cache import SFX_NAMES, ensure_audio_cache, music_stem_specs
 from void_squadron.core.constants import (
     FIXED_DT,
     LOGICAL_HEIGHT,
@@ -208,6 +208,13 @@ class VoidSquadronWindow(arcade.Window):
         self._mouse_target: tuple[float, float] | None = None
         self._textures: dict[str, arcade.Texture] = {}
         self._sfx: dict[str, list[arcade.Sound]] = {}
+        self._music: dict[str, arcade.Sound] = {}
+        self._music_player: object | None = None
+        self._music_track_key: str | None = None
+        self._music_last_vol: float = -1.0
+        self._toast_text_str: str = ""
+        self._toast_timer: float = 0.0
+        self._toast_color: tuple[int, int, int] = COLOR_EMERALD
         self._particles: list[Particle] = []
         self._fx_rng = random.Random(seed ^ 0x5EED_CAFE)
         self._controller = None
@@ -221,6 +228,7 @@ class VoidSquadronWindow(arcade.Window):
             self._start_replay(Path(replay_path))
         elif autoplay:
             self._start_autoplay()
+        self._sync_music(self._active_sim())
 
     def _viewport_transform(self) -> tuple[float, float, float]:
         """Return (scale, offset_x, offset_y) keeping 480x720 aspect ratio intact."""
@@ -358,6 +366,7 @@ class VoidSquadronWindow(arcade.Window):
         self._restart_attract()
 
     def on_close(self) -> None:
+        self._stop_music()
         self._finalize_recorder("window_closed")
         super().on_close()
 
@@ -375,6 +384,10 @@ class VoidSquadronWindow(arcade.Window):
         self._val_mult = arcade.Text(
             text="", x=150, y=self.height - 30, color=COLOR_EMERALD,
             font_size=10, font_name=SCORE_FONT_CHAIN, anchor_x="left", anchor_y="top",
+        )
+        self._val_next_1up = arcade.Text(
+            text="1UP 100,000", x=16, y=self.height - 46, color=COLOR_GOLD,
+            font_size=8, font_name=HUD_FONT_CHAIN, anchor_x="left", anchor_y="top",
         )
 
         self._lbl_stage = arcade.Text(
@@ -474,6 +487,11 @@ class VoidSquadronWindow(arcade.Window):
             color=COLOR_GOLD, font_size=8, font_name=HUD_FONT_CHAIN,
             anchor_x="center", anchor_y="bottom",
         )
+        self._toast_banner = arcade.Text(
+            text="", x=self.width * 0.5, y=self.height * 0.72,
+            color=COLOR_EMERALD, font_size=13, font_name=TITLE_FONT_CHAIN,
+            bold=True, anchor_x="center", anchor_y="center",
+        )
 
     def _difficulty_button_center(self, diff: Difficulty) -> tuple[float, float]:
         idx = DIFFICULTY_ORDER.index(diff)
@@ -514,6 +532,9 @@ class VoidSquadronWindow(arcade.Window):
         self._val_mult.x = ox + 128 * scale
         self._val_mult.y = val_y - 3 * scale
         self._val_mult.font_size = max(8, round(6.2 * scale))
+        self._val_next_1up.x = ox + 10 * scale
+        self._val_next_1up.y = oy + (LOGICAL_HEIGHT - 36) * scale
+        self._val_next_1up.font_size = max(7, round(4.2 * scale))
 
         self._lbl_stage.x = cx
         self._lbl_stage.y = top_y
@@ -593,6 +614,9 @@ class VoidSquadronWindow(arcade.Window):
         self._debug_warn_text.font_size = max(8, round(5.0 * scale))
 
         self._debug_entity_text.font_size = max(7, round(3.8 * scale))
+        self._toast_banner.x = cx
+        self._toast_banner.y = cy + 148 * scale
+        self._toast_banner.font_size = max(10, round(8.2 * scale))
 
     def on_resize(self, width: int, height: int) -> None:
         super().on_resize(width, height)
@@ -618,8 +642,74 @@ class VoidSquadronWindow(arcade.Window):
                         loaded.append(arcade.load_sound(str(p)))
                 if loaded:
                     self._sfx[name] = loaded
+            for spec in music_stem_specs():
+                mp = cache_dir / spec.filename
+                if mp.exists():
+                    self._music[spec.key] = arcade.load_sound(str(mp), streaming=False)
         except Exception:
             self._sfx.clear()
+            self._music.clear()
+
+    def _stop_music(self) -> None:
+        player = self._music_player
+        self._music_player = None
+        self._music_track_key = None
+        self._music_last_vol = -1.0
+        if player is None:
+            return
+        try:
+            arcade.stop_sound(player)  # type: ignore[arg-type]
+        except Exception:
+            pass
+
+    def _desired_music_state(self, view_sim: GameSimulation) -> tuple[str, float]:
+        if self._replay_bundle is None and self.sim.phase == GamePhase.PAUSED:
+            return (self._music_track_key or "calm", 0.38)
+        if self._replay_bundle is None and self.sim.phase == GamePhase.TITLE and not self._autoplay_active:
+            return ("calm", 0.72)
+        if view_sim.phase == GamePhase.STAGE_CLEAR:
+            return ("calm", 0.90)
+        if view_sim.phase == GamePhase.GAME_OVER:
+            return ("calm", 0.55)
+        boss = view_sim.active_boss
+        if boss is not None:
+            return ("boss" if boss.is_boss else "mini_boss", 1.0)
+        biome_key = f"wave:{view_sim.schedule.biome.id}"
+        return (biome_key if biome_key in self._music else "wave", 1.0)
+
+    def _sync_music(self, view_sim: GameSimulation) -> None:
+        if not self._music:
+            return
+        if self.smoke_frames > 0:
+            return
+        track_key, duck_mult = self._desired_music_state(view_sim)
+        if track_key not in self._music:
+            track_key = next(iter(self._music))
+        target_vol = (
+            0.0
+            if self.settings.muted
+            else max(0.0, min(1.0, self.settings.master_volume * self.settings.music_volume * duck_mult))
+        )
+        if target_vol <= 0.001:
+            self._stop_music()
+            return
+        if self._music_player is None or track_key != self._music_track_key:
+            self._stop_music()
+            try:
+                sound = self._music[track_key]
+                self._music_player = sound.play(volume=target_vol, loop=True)
+                self._music_track_key = track_key
+                self._music_last_vol = target_vol
+            except Exception:
+                self._music_player = None
+                self._music_track_key = None
+        elif abs(target_vol - self._music_last_vol) > 0.02:
+            try:
+                if hasattr(self._music_player, "volume"):
+                    self._music_player.volume = target_vol  # type: ignore[attr-defined]
+                self._music_last_vol = target_vol
+            except Exception:
+                pass
 
     def _load_textures(self) -> None:
         player_path = (
@@ -791,6 +881,7 @@ class VoidSquadronWindow(arcade.Window):
         elif symbol == arcade.key.M:
             self.settings.muted = not self.settings.muted
             save_settings(self.settings)
+            self._sync_music(self._active_sim())
         elif symbol == arcade.key.F:
             self._autofire = not self._autofire
         elif symbol == arcade.key.TAB:
@@ -990,6 +1081,9 @@ class VoidSquadronWindow(arcade.Window):
                 self._finalize_recorder("game_over")
 
         self._update_particles(clamped_dt)
+        if self._toast_timer > 0.0:
+            self._toast_timer = max(0.0, self._toast_timer - clamped_dt)
+        self._sync_music(self._active_sim())
         self._frame_count += 1
         if self.smoke_frames and self._frame_count >= self.smoke_frames:
             self.close()
@@ -1022,6 +1116,14 @@ class VoidSquadronWindow(arcade.Window):
                 self._spawn_implosion(ev.x, ev.y, radius=max(8.0, float(ev.value)))
             elif ev.kind == EventKind.MINE_EXPLODED:
                 self._spawn_explosion(ev.x, ev.y, count=26, speed_max=220.0, palette=fire_palette, ring_radius=float(ev.value or MINE_BLAST_RADIUS), life_max=0.52)
+            elif ev.kind == EventKind.EXTRA_LIFE:
+                self._spawn_explosion(
+                    ev.x, ev.y, count=30, speed_max=190.0,
+                    palette=(COLOR_WHITE, COLOR_EMERALD, COLOR_GOLD), ring_radius=46.0, life_max=0.65,
+                )
+                self._toast_text_str = f"1UP! {ev.value:,} PTS" if ev.value > 0 else "1UP! EXTRA LIFE"
+                self._toast_timer = 2.4
+                self._toast_color = COLOR_EMERALD
             elif ev.kind == EventKind.GAME_OVER:
                 self._spawn_explosion(sim.player.x, sim.player.y, count=52, speed_max=260.0, palette=player_palette, ring_radius=78.0, life_max=0.9)
                 if self._replay_bundle is not None:
@@ -1050,6 +1152,7 @@ class VoidSquadronWindow(arcade.Window):
                 EventKind.PLAYER_HIT: "explosion",
                 EventKind.SHIELD_HIT: "shield_hit",
                 EventKind.PICKUP_COLLECTED: "pickup",
+                EventKind.EXTRA_LIFE: "extra_life",
                 EventKind.WARNING_SIREN: "warning",
                 EventKind.BOSS_SPAWNED: "boss_entry",
                 EventKind.STAGE_CLEAR: "stage_clear",
@@ -1902,15 +2005,29 @@ class VoidSquadronWindow(arcade.Window):
         self._val_diff_hud.color = DIFFICULTY_COLORS[view_sim.difficulty]
         self._val_high.text = f"{display_hi:07d}"
 
+        hud_target_sim = self.sim if on_title_attract else view_sim
+        if hud_target_sim.player.lives >= MAX_LIVES:
+            self._val_next_1up.text = "LIVES MAX"
+            self._val_next_1up.color = COLOR_EMERALD
+        else:
+            self._val_next_1up.text = f"1UP {hud_target_sim.next_extra_life:,}"
+            self._val_next_1up.color = COLOR_GOLD
+
         self._lbl_score.draw()
         self._val_score.draw()
         if self._val_mult.text:
             self._val_mult.draw()
+        self._val_next_1up.draw()
         self._lbl_stage.draw()
         self._val_stage.draw()
         self._val_diff_hud.draw()
         self._lbl_high.draw()
         self._val_high.draw()
+
+        if self._toast_timer > 0.0 and int(self._toast_timer * 10.0) % 2 == 0:
+            self._toast_banner.text = self._toast_text_str
+            self._toast_banner.color = self._toast_color
+            self._toast_banner.draw()
 
         # Icon-based lives (left) & bombs (right) + minimal status strip
         self._draw_life_and_bomb_icons(view_sim, scale, ox, oy)
