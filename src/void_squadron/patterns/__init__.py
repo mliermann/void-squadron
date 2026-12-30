@@ -65,6 +65,7 @@ def build_enemy_projectiles(
     player_x: float,
     player_y: float,
     difficulty_speed_scale: float,
+    tick: int = 0,
 ) -> list[ProjectileEntity]:
     """Emit pattern projectiles while leaving readable safe corridors."""
     pat = enemy.fire_pattern
@@ -101,6 +102,11 @@ def build_enemy_projectiles(
             color=color,
             kind=kind,
             ttl=8.0 if mine else 6.0,
+            source_entity_id=enemy.entity_id,
+            source_archetype=enemy.archetype_id,
+            source_pattern=pat,
+            source_phase=enemy.phase,
+            spawn_tick=tick,
         )
 
     if pat == "aimed_single":

@@ -75,6 +75,8 @@ class EnemyEntity:
     is_boss: bool = False
     is_mini_boss: bool = False
     components: list[BossComponent] = field(default_factory=list)
+    spawn_tick: int = 0
+    damage_taken: int = 0
 
 
 @dataclass(slots=True)
@@ -95,6 +97,12 @@ class ProjectileEntity:
     kind: str = "orb"
     ttl: float = 5.0
     hit_ids: set[int] = field(default_factory=set)
+    source_entity_id: int = 0
+    source_archetype: str = ""
+    source_pattern: str = ""
+    source_phase: int = 0
+    spawn_tick: int = 0
+    near_missed: bool = False
 
 
 @dataclass(slots=True)

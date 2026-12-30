@@ -18,6 +18,8 @@ from void_squadron.core.constants import (
     MAX_LIVES,
     MAX_BOMBS,
     MAX_PARTICLES,
+    PLAYER_HITBOX_RADIUS,
+    SAFE_MARGIN_X,
 )
 from void_squadron.core.events import EventKind
 from void_squadron.core.state import (
@@ -26,6 +28,12 @@ from void_squadron.core.state import (
     Difficulty,
     GamePhase,
     GameSimulation,
+)
+from void_squadron.core.telemetry import (
+    ReplayBundle,
+    TelemetryRecorder,
+    compute_threat_metrics,
+    load_replay,
 )
 from void_squadron.entities import InputFrame, ProjectileEntity
 from void_squadron.generation.background import (
@@ -44,7 +52,7 @@ from void_squadron.persistence.store import (
     save_high_scores,
     save_settings,
 )
-from void_squadron.systems.autopilot import compute_autoplay_input
+from void_squadron.systems.autopilot import AutopilotAgent, get_policy
 
 ASSETS_ROOT = Path(__file__).resolve().parent.parent / "assets"
 DEFAULT_WINDOW_SCALE = 2
@@ -138,6 +146,11 @@ class VoidSquadronWindow(arcade.Window):
         difficulty: str = "arcade",
         smoke_frames: int = 0,
         autoplay: bool = False,
+        autopilot_profile: str = "arcade_player",
+        autopilot_noise: float = 0.0,
+        record_dir: str | None = None,
+        sample_every: int = 10,
+        replay_path: str | None = None,
     ) -> None:
         super().__init__(
             width=LOGICAL_WIDTH * DEFAULT_WINDOW_SCALE,
@@ -148,6 +161,28 @@ class VoidSquadronWindow(arcade.Window):
         self.settings = load_settings()
         self.high_scores = load_high_scores()
         self._best_score = self.high_scores.entries[0].score if self.high_scores.entries else 0
+        self._record_dir: Path | None = Path(record_dir) if record_dir else None
+        self._sample_every = max(1, sample_every)
+        self._run_counter = 0
+        self._recorder: TelemetryRecorder | None = None
+
+        self._autopilot_policy = get_policy(autopilot_profile)
+        self._autopilot_noise = max(0.0, autopilot_noise)
+        self._autopilot_agent = AutopilotAgent(
+            self._autopilot_policy, noise=self._autopilot_noise, noise_seed=seed
+        )
+        self._attract_agent = AutopilotAgent("oracle_probe", noise=0.0, noise_seed=seed + 77)
+
+        self._debug_overlay = False
+        self._replay_bundle: ReplayBundle | None = None
+        self._replay_checkpoints: dict[int, str] = {}
+        self._replay_cursor = 0
+        self._replay_paused = False
+        self._replay_speed = 1.0
+        self._replay_mismatch: str | None = None
+        self._replay_hit_banner: str | None = None
+        self._replay_last_hit_pos: tuple[float, float] | None = None
+
         self.sim = GameSimulation(seed=seed, difficulty=Difficulty(difficulty))
         self._attract_sim = GameSimulation(seed=seed + 77, difficulty=Difficulty(difficulty))
         self._attract_sim.start_run()
@@ -176,7 +211,9 @@ class VoidSquadronWindow(arcade.Window):
         self._init_text_objects()
         self._layout_text_objects()
 
-        if autoplay:
+        if replay_path:
+            self._start_replay(Path(replay_path))
+        elif autoplay:
             self._start_autoplay()
 
     def _viewport_transform(self) -> tuple[float, float, float]:
@@ -199,36 +236,132 @@ class VoidSquadronWindow(arcade.Window):
         return lx, ly
 
     def _active_sim(self) -> GameSimulation:
+        if self._replay_bundle is not None:
+            return self.sim
         if self.sim.phase == GamePhase.TITLE and not self._autoplay_active:
             return self._attract_sim
         return self.sim
+
+    def _attach_recorder(self, policy_name: str, policy_meta: dict[str, object]) -> None:
+        self._finalize_recorder("restarted")
+        if self._record_dir is None:
+            self.sim.recorder = None
+            return
+        self._run_counter += 1
+        run_id = f"{self.sim.difficulty.value}_{policy_name}_s{self.sim.seed}_r{self._run_counter}"
+        rec = TelemetryRecorder(
+            output_dir=self._record_dir,
+            run_id=run_id,
+            sample_every=self._sample_every,
+            policy_name=policy_name,
+            policy_meta=policy_meta,
+        )
+        self._recorder = rec
+        self.sim.recorder = rec
+
+    def _finalize_recorder(self, outcome: str) -> None:
+        if self._recorder is None:
+            return
+        rec = self._recorder
+        self._recorder = None
+        rec.finalize(
+            ticks=self.sim.tick,
+            score=self.sim.score,
+            stage_reached=self.sim.stage_index,
+            outcome=outcome,
+            seed=self.sim.seed,
+            difficulty=self.sim.difficulty.value,
+            content_hash=self.sim.content.content_hash,
+        )
+        self.sim.recorder = None
+
+    def _start_replay(self, path: Path) -> None:
+        self._finalize_recorder("aborted_for_replay")
+        bundle = load_replay(path)
+        self._replay_bundle = bundle
+        self._replay_checkpoints = dict(bundle.checkpoints)
+        self._replay_cursor = 0
+        self._replay_paused = False
+        self._replay_speed = 1.0
+        self._replay_mismatch = None
+        self._replay_hit_banner = None
+        self._replay_last_hit_pos = None
+        self._autoplay_active = False
+        self._particles.clear()
+
+        meta = bundle.metadata
+        rep_seed = int(meta.get("seed", self.sim.seed))
+        rep_diff = str(meta.get("difficulty", self.sim.difficulty.value))
+        self.sim = GameSimulation(seed=rep_seed, difficulty=Difficulty(rep_diff))
+        expected_hash = str(meta.get("content_hash", ""))
+        if expected_hash and expected_hash != self.sim.content.content_hash:
+            self._replay_mismatch = "CONTENT HASH MISMATCH"
+        self.sim.start_run()
+
+    def _step_replay_once(self) -> None:
+        bundle = self._replay_bundle
+        if bundle is None or self._replay_cursor >= len(bundle.inputs):
+            return
+        inp = bundle.inputs[self._replay_cursor]
+        self._replay_cursor += 1
+        self.sim.step(inp, FIXED_DT)
+        expected = self._replay_checkpoints.get(self.sim.tick)
+        if expected is not None and self.sim.state_hash() != expected:
+            self._replay_mismatch = f"DESYNC AT TICK {self.sim.tick}"
+        self._drain_events(self.sim, silent=False, record_score=False)
+        if self.sim.phase == GamePhase.GAME_OVER:
+            self._replay_paused = True
 
     def _restart_attract(self) -> None:
         self._attract_sim = GameSimulation(
             seed=(self.sim.seed + 77 + self._frame_count) % 99999,
             difficulty=self.sim.difficulty,
         )
+        self._attract_agent.reset()
         self._attract_sim.start_run()
         self._attract_restart_timer = 0.0
         self._particles.clear()
 
     def _start_player_run(self) -> None:
+        self._replay_bundle = None
+        self._replay_mismatch = None
+        self._replay_hit_banner = None
+        self._replay_last_hit_pos = None
         self._autoplay_active = False
         self._autoplay_restart_timer = 0.0
         self._particles.clear()
+        self._attach_recorder("human", {"source": "graphical"})
         self.sim.start_run()
 
     def _start_autoplay(self) -> None:
+        self._replay_bundle = None
+        self._replay_mismatch = None
+        self._replay_hit_banner = None
+        self._replay_last_hit_pos = None
         self._autoplay_active = True
         self._autoplay_restart_timer = 0.0
         self._particles.clear()
+        self._autopilot_agent.reset()
+        self._attach_recorder(
+            self._autopilot_policy.name,
+            self._autopilot_policy.to_meta(noise=self._autopilot_noise),
+        )
         self.sim.start_run()
 
     def _return_to_title(self) -> None:
+        self._finalize_recorder("exited_to_title")
+        self._replay_bundle = None
+        self._replay_mismatch = None
+        self._replay_hit_banner = None
+        self._replay_last_hit_pos = None
         self._autoplay_active = False
         self._autoplay_restart_timer = 0.0
         self.sim.phase = GamePhase.TITLE
         self._restart_attract()
+
+    def on_close(self) -> None:
+        self._finalize_recorder("window_closed")
+        super().on_close()
 
     def _init_text_objects(self) -> None:
         """Pre-allocate cached arcade.Text objects using bundled sci-fi pixel fonts."""
@@ -327,6 +460,21 @@ class VoidSquadronWindow(arcade.Window):
             text="AUTO-PLAY MODE [E]", x=self.width * 0.5, y=self.height * 0.36,
             color=COLOR_GOLD, font_size=10, font_name=TITLE_FONT_CHAIN,
             bold=True, anchor_x="center", anchor_y="center",
+        )
+        self._debug_hud_text = arcade.Text(
+            text="", x=16, y=self.height - 64,
+            color=COLOR_EMERALD, font_size=9, font_name=HUD_FONT_CHAIN,
+            anchor_x="left", anchor_y="top", multiline=True, width=260,
+        )
+        self._debug_warn_text = arcade.Text(
+            text="", x=self.width * 0.5, y=self.height - 96,
+            color=COLOR_ROSE, font_size=10, font_name=TITLE_FONT_CHAIN,
+            bold=True, anchor_x="center", anchor_y="top",
+        )
+        self._debug_entity_text = arcade.Text(
+            text="", x=0, y=0,
+            color=COLOR_GOLD, font_size=8, font_name=HUD_FONT_CHAIN,
+            anchor_x="center", anchor_y="bottom",
         )
 
     def _difficulty_button_center(self, diff: Difficulty) -> tuple[float, float]:
@@ -436,6 +584,17 @@ class VoidSquadronWindow(arcade.Window):
         self._boss_label.x = cx
         self._boss_label.y = oy + (LOGICAL_HEIGHT - 56) * scale
         self._boss_label.font_size = max(8, round(5.2 * scale))
+
+        self._debug_hud_text.x = ox + 10 * scale
+        self._debug_hud_text.y = oy + (LOGICAL_HEIGHT - 58) * scale
+        self._debug_hud_text.font_size = max(8, round(4.6 * scale))
+        self._debug_hud_text.width = round(230 * scale)
+
+        self._debug_warn_text.x = cx
+        self._debug_warn_text.y = oy + (LOGICAL_HEIGHT - 92) * scale
+        self._debug_warn_text.font_size = max(8, round(5.0 * scale))
+
+        self._debug_entity_text.font_size = max(7, round(3.8 * scale))
 
     def on_resize(self, width: int, height: int) -> None:
         super().on_resize(width, height)
@@ -555,6 +714,33 @@ class VoidSquadronWindow(arcade.Window):
 
     def on_key_press(self, symbol: int, modifiers: int) -> None:
         self._keys.add(symbol)
+        if symbol == arcade.key.F3:
+            self._debug_overlay = not self._debug_overlay
+            return
+
+        # Visual replay playback controls
+        if self._replay_bundle is not None:
+            if symbol in (arcade.key.P, arcade.key.SPACE):
+                self._replay_paused = not self._replay_paused
+            elif symbol == arcade.key.PERIOD:
+                self._replay_paused = True
+                self._step_replay_once()
+            elif symbol in (arcade.key.BRACKETLEFT, arcade.key.MINUS):
+                self._replay_speed = max(0.5, self._replay_speed * 0.5)
+            elif symbol in (arcade.key.BRACKETRIGHT, arcade.key.EQUAL):
+                self._replay_speed = min(4.0, self._replay_speed * 2.0)
+            elif symbol == arcade.key.R:
+                self._replay_cursor = 0
+                self._replay_paused = False
+                self._replay_mismatch = None
+                self._replay_hit_banner = None
+                self._replay_last_hit_pos = None
+                self._particles.clear()
+                self.sim.start_run()
+            elif symbol == arcade.key.ESCAPE:
+                self._return_to_title()
+            return
+
         # Explicit auto-play controls
         if self._autoplay_active:
             if symbol == arcade.key.ENTER:
@@ -704,15 +890,36 @@ class VoidSquadronWindow(arcade.Window):
     def on_update(self, delta_time: float) -> None:
         clamped_dt = min(delta_time, FIXED_DT * MAX_CATCHUP_STEPS)
         self._elapsed += clamped_dt
+
+        if self._replay_bundle is not None:
+            if not self._replay_paused:
+                self._accumulator += clamped_dt * self._replay_speed
+                steps = 0
+                while self._accumulator >= FIXED_DT and steps < MAX_CATCHUP_STEPS * 4:
+                    if self._replay_cursor >= len(self._replay_bundle.inputs):
+                        self._replay_paused = True
+                        break
+                    self._step_replay_once()
+                    self._accumulator -= FIXED_DT
+                    steps += 1
+            self._update_particles(clamped_dt)
+            self._frame_count += 1
+            if self.smoke_frames and self._frame_count >= self.smoke_frames:
+                self.close()
+            return
+
         self._accumulator += clamped_dt
         steps = 0
 
         on_title_attract = self.sim.phase == GamePhase.TITLE and not self._autoplay_active
         while self._accumulator >= FIXED_DT and steps < MAX_CATCHUP_STEPS:
             if on_title_attract:
-                self._attract_sim.step(compute_autoplay_input(self._attract_sim), FIXED_DT)
+                self._attract_sim.step(self._attract_agent.next_input(self._attract_sim), FIXED_DT)
             elif self._autoplay_active:
-                self.sim.step(compute_autoplay_input(self.sim), FIXED_DT)
+                inp = self._autopilot_agent.next_input(self.sim)
+                if self._recorder is not None:
+                    self._recorder.set_decision_reason(self._autopilot_agent.last_reason)
+                self.sim.step(inp, FIXED_DT)
             else:
                 self.sim.step(self._build_input(), FIXED_DT)
             self._accumulator -= FIXED_DT
@@ -727,11 +934,14 @@ class VoidSquadronWindow(arcade.Window):
         elif self._autoplay_active:
             self._drain_events(self.sim, silent=False, record_score=False)
             if self.sim.phase == GamePhase.GAME_OVER:
+                self._finalize_recorder("game_over")
                 self._autoplay_restart_timer += clamped_dt
                 if self._autoplay_restart_timer >= 2.5:
                     self._start_autoplay()
         else:
             self._drain_events(self.sim, silent=False, record_score=True)
+            if self.sim.phase == GamePhase.GAME_OVER:
+                self._finalize_recorder("game_over")
 
         self._update_particles(clamped_dt)
         self._frame_count += 1
@@ -755,12 +965,18 @@ class VoidSquadronWindow(arcade.Window):
                     self._spawn_explosion(ev.x, ev.y, count=18, speed_max=165.0, palette=fire_palette, ring_radius=26.0, life_max=0.48)
             elif ev.kind == EventKind.PLAYER_HIT:
                 self._spawn_explosion(ev.x, ev.y, count=38, speed_max=240.0, palette=player_palette, ring_radius=56.0, life_max=0.75)
+                if self._replay_bundle is not None:
+                    self._replay_last_hit_pos = (ev.x, ev.y)
+                    self._replay_hit_banner = f"HIT @ T{ev.tick} (LIVES {sim.player.lives})"
             elif ev.kind == EventKind.SHIELD_HIT:
                 self._spawn_explosion(ev.x, ev.y, count=16, speed_max=150.0, palette=shield_palette, ring_radius=32.0, life_max=0.35)
             elif ev.kind == EventKind.BOMB_USED:
                 self._spawn_explosion(ev.x, ev.y, count=48, speed_max=320.0, palette=(COLOR_WHITE, COLOR_CYAN, COLOR_AMBER), ring_radius=190.0, life_max=0.65)
             elif ev.kind == EventKind.GAME_OVER:
                 self._spawn_explosion(sim.player.x, sim.player.y, count=52, speed_max=260.0, palette=player_palette, ring_radius=78.0, life_max=0.9)
+                if self._replay_bundle is not None:
+                    self._replay_last_hit_pos = (sim.player.x, sim.player.y)
+                    self._replay_hit_banner = f"DEATH @ T{ev.tick} · SCORE {sim.score:07d}"
                 if record_score:
                     if sim.score > self._best_score:
                         self._best_score = sim.score
@@ -1235,23 +1451,106 @@ class VoidSquadronWindow(arcade.Window):
             self._boss_label.text = f"{'FLAGSHIP' if boss.is_boss else 'CARRIER'} PHASE {boss.phase}/{boss.max_phases}"
             self._boss_label.draw()
 
+    def _draw_debug_overlay(
+        self, sim: GameSimulation, scale: float, ox: float, oy: float
+    ) -> None:
+        p = sim.player
+        threat = compute_threat_metrics(p.x, p.y, sim.projectiles, player_radius=PLAYER_HITBOX_RADIUS)
+
+        # Horizontal escape-corridor lane bars at player.y
+        usable_w = LOGICAL_WIDTH - SAFE_MARGIN_X * 2.0
+        n_lanes = len(threat.blocked_lanes)
+        lane_w = usable_w / max(1, n_lanes)
+        bar_h = 8.0 * scale
+        for idx, blocked in enumerate(threat.blocked_lanes):
+            lx0 = SAFE_MARGIN_X + idx * lane_w
+            sx0, sy0, _ = self._to_screen(lx0, p.y)
+            col = (244, 63, 94, 115) if blocked else (52, 211, 153, 85)
+            arcade.draw_lrbt_rectangle_filled(
+                sx0 + 1.0, sx0 + lane_w * scale - 1.0,
+                sy0 - bar_h * 0.5, sy0 + bar_h * 0.5,
+                col,
+            )
+
+        # Enemy projectile velocity projection rays (0.35s lookahead)
+        for b in sim.projectiles:
+            if b.from_player:
+                continue
+            bx0, by0, _ = self._to_screen(b.x, b.y)
+            bx1, by1, _ = self._to_screen(b.x + b.vx * 0.35, b.y + b.vy * 0.35)
+            arcade.draw_line(bx0, by0, bx1, by1, (244, 63, 94, 110), max(1, round(0.8 * scale)))
+
+        # Enemy hitbox circles + compact archetype/pattern labels
+        for e in sim.enemies:
+            ex, ey, _ = self._to_screen(e.x, e.y)
+            arcade.draw_circle_outline(ex, ey, e.radius * scale, (250, 204, 21, 175), max(1, round(scale)))
+            self._debug_entity_text.text = f"{e.archetype_id}:{e.fire_pattern}"
+            self._debug_entity_text.x = ex
+            self._debug_entity_text.y = ey + (e.radius + 4.0) * scale
+            self._debug_entity_text.draw()
+
+        # Player true hitbox dot
+        px, py, _ = self._to_screen(p.x, p.y)
+        arcade.draw_circle_outline(px, py, PLAYER_HITBOX_RADIUS * scale, COLOR_WHITE, max(1, round(scale)))
+
+        # Highlight last hit / death marker during replay
+        if self._replay_last_hit_pos is not None:
+            hx, hy, _ = self._to_screen(*self._replay_last_hit_pos)
+            arcade.draw_circle_outline(hx, hy, 22.0 * scale, COLOR_ROSE, max(2, round(1.5 * scale)))
+
+        # Compact live threat readout
+        tti_str = f"{threat.min_tti:.2f}s" if threat.min_tti is not None else "--"
+        decision = (
+            self._autopilot_agent.last_reason
+            if self._autoplay_active
+            else (self._attract_agent.last_reason if self.sim.phase == GamePhase.TITLE else "human")
+        )
+        if self._replay_bundle is not None:
+            decision = f"replay {self._replay_cursor}/{len(self._replay_bundle.inputs)}"
+        self._debug_hud_text.text = (
+            f"F3 DEBUG · T{sim.tick}\n"
+            f"B60:{threat.bullets_60} B120:{threat.bullets_120}\n"
+            f"OPEN:{int(threat.escape_openness * 100)}% TTI:{tti_str}\n"
+            f"DEC:{decision}"
+        )
+        self._debug_hud_text.draw()
+
+        if self._replay_mismatch or self._replay_hit_banner:
+            self._debug_warn_text.text = self._replay_mismatch or self._replay_hit_banner or ""
+            self._debug_warn_text.draw()
+
     def on_draw(self) -> None:
         self.clear()
         scale, ox, oy = self._viewport_transform()
         pw = LOGICAL_WIDTH * scale
         ph = LOGICAL_HEIGHT * scale
 
-        on_title_attract = self.sim.phase == GamePhase.TITLE and not self._autoplay_active
+        on_title_attract = (
+            self._replay_bundle is None
+            and self.sim.phase == GamePhase.TITLE
+            and not self._autoplay_active
+        )
         view_sim = self._active_sim()
 
         self._draw_world(view_sim, scale, ox, oy, pw, ph)
+
+        if self._debug_overlay:
+            self._draw_debug_overlay(view_sim, scale, ox, oy)
+        elif self._replay_mismatch:
+            self._debug_warn_text.text = self._replay_mismatch
+            self._debug_warn_text.draw()
 
         # Subtle dark scrim behind title screen so attract demo pops without hiding text
         if on_title_attract:
             arcade.draw_lrbt_rectangle_filled(ox, ox + pw, oy, oy + ph, (3, 7, 18, 108))
 
         # Arcade-style top score & stage header bar (sci-fi pixel font)
-        display_hi = max(self._best_score, view_sim.score if not self._autoplay_active and not on_title_attract else 0)
+        display_hi = max(
+            self._best_score,
+            view_sim.score
+            if not self._autoplay_active and not on_title_attract and self._replay_bundle is None
+            else 0,
+        )
         self._val_score.text = f"{view_sim.score:07d}"
         self._val_mult.text = f"x{view_sim.multiplier:.1f}" if view_sim.multiplier > 1.0 else ""
         self._val_stage.text = f"{view_sim.stage_index:02d}"
@@ -1271,8 +1570,13 @@ class VoidSquadronWindow(arcade.Window):
 
         # Icon-based lives (left) & bombs (right) + minimal status strip
         self._draw_life_and_bomb_icons(view_sim, scale, ox, oy)
-        if self._autoplay_active:
-            self._hud_center_bottom.text = "AUTO-PLAY · ENTER PLAY · ESC MENU"
+        if self._replay_bundle is not None:
+            p_lbl = "PAUSED" if self._replay_paused else f"{self._replay_speed:.1f}x"
+            self._hud_center_bottom.text = f"REPLAY {p_lbl} · [.] STEP · [F3] DEBUG · [ESC] MENU"
+            self._hud_center_bottom.color = COLOR_CYAN
+        elif self._autoplay_active:
+            rec_tag = " · REC" if self._recorder is not None else ""
+            self._hud_center_bottom.text = f"AUTO ({self._autopilot_policy.name.upper()}){rec_tag} · ENTER PLAY"
             self._hud_center_bottom.color = COLOR_GOLD
         elif on_title_attract:
             self._hud_center_bottom.text = "LIVE DEMO"
@@ -1280,7 +1584,8 @@ class VoidSquadronWindow(arcade.Window):
         else:
             ctrl_mode = "MOUSE" if self._mouse_control_enabled else "KB/PAD"
             auto_label = "AUTO" if self._autofire else "MAN"
-            self._hud_center_bottom.text = f"{auto_label} · {ctrl_mode}"
+            rec_tag = " · REC" if self._recorder is not None else ""
+            self._hud_center_bottom.text = f"{auto_label} · {ctrl_mode}{rec_tag}"
             self._hud_center_bottom.color = COLOR_MUTED
         self._hud_center_bottom.draw()
 
@@ -1293,10 +1598,16 @@ class VoidSquadronWindow(arcade.Window):
                 COLOR_AMBER,
                 show_difficulty_selector=True,
             )
-        elif self.sim.phase == GamePhase.PAUSED:
+        elif self._replay_bundle is None and self.sim.phase == GamePhase.PAUSED:
             self._draw_banner("PAUSED", "PRESS P OR ESC TO RESUME", COLOR_CYAN)
         elif self.sim.phase == GamePhase.STAGE_CLEAR:
             self._draw_banner("STAGE CLEAR", f"ENTERING SECTOR {self.sim.stage_index + 1}", COLOR_EMERALD)
+        elif self._replay_bundle is not None and self.sim.phase == GamePhase.GAME_OVER:
+            self._draw_banner(
+                "REPLAY END",
+                self._replay_hit_banner or f"SCORE {self.sim.score:07d} · [R] RESTART · [ESC] MENU",
+                COLOR_ROSE,
+            )
         elif self.sim.phase == GamePhase.GAME_OVER and not self._autoplay_active:
             self._draw_banner(
                 "GAME OVER",
@@ -1311,11 +1622,21 @@ def run_game(
     difficulty: str = "arcade",
     smoke_frames: int = 0,
     autoplay: bool = False,
+    autopilot_profile: str = "arcade_player",
+    autopilot_noise: float = 0.0,
+    record_dir: str | None = None,
+    sample_every: int = 10,
+    replay_path: str | None = None,
 ) -> None:
     VoidSquadronWindow(
         seed=seed,
         difficulty=difficulty,
         smoke_frames=smoke_frames,
         autoplay=autoplay,
+        autopilot_profile=autopilot_profile,
+        autopilot_noise=autopilot_noise,
+        record_dir=record_dir,
+        sample_every=sample_every,
+        replay_path=replay_path,
     )
     arcade.run()

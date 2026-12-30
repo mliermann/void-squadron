@@ -4,13 +4,26 @@ Year 2187. Three hostile fleets — the iron Kla'ed Armada, the industrial Naira
 
 ## Controls
 - Move: Arrow Keys or WASD (Gamepad Left Stick / D-Pad)
+- Difficulty Selector (Start / Game Over): Left / Right, A / D, keys `1`–`3`, or click `CASUAL` / `ARCADE` / `VETERAN`
+- Auto-Play Mode (Start / Game Over): Press `E` or click `AUTO-PLAY MODE [E]` (runs hands-free without saving high scores)
 - Fire: Space or J (Autofire ON by default; press F to toggle)
 - Evasive Roll / Nova Bomb: Shift or K (Gamepad Shoulder Button)
 - Focus (precision slow movement): Ctrl
 - Pause: P or Escape
 - Mute Audio: M
+- Debug / Threat Overlay: `F3` (shows escape corridors, bullet velocity rays, hitboxes, and threat readout)
 
-## Field Guide: Pickups
+## Replay Mode (`--replay <file.replay.json.gz>`)
+- Pause / Resume: `P` or `Space`
+- Single-Step (1 tick): `.`
+- Playback Speed (`0.5×` – `4×`): `[` / `-` (slower), `]` / `=` (faster)
+- Restart Replay: `R`
+- Exit to Menu: `Escape`
+- Toggle Debug Overlay: `F3` (highlights recorded hits and checkpoint status)
+
+## HUD & Field Guide: Pickups
+Top arcade header shows `SCORE`, `STAGE`, difficulty badge, and `HIGH` in crisp sci-fi pixel lettering. Bottom gauges display miniature ship and nova-bomb icons instead of plain text labels.
+
 1. [L] Twin Pulse Laser — Scales 1 to 4 forward rails
 2. [S] Spread Fan — Wide 3-to-7 bolt swarm clearer
 3. [R] Rapid Pulse — High-cadence boss shredder
