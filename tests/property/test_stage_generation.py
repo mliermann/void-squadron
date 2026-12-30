@@ -22,3 +22,19 @@ def test_hundred_seeds_produce_valid_schedules() -> None:
             if prev_biome is not None:
                 assert sched.biome.id != prev_biome
             prev_biome = sched.biome.id
+
+
+def test_veteran_spawns_more_enemies_and_swarms_than_arcade() -> None:
+    content = load_content()
+    for seed in (1, 42, 1987):
+        arcade_sched = build_stage_schedule(1, content, SeededStreams.from_seed(seed), difficulty="arcade")
+        veteran_sched = build_stage_schedule(1, content, SeededStreams.from_seed(seed), difficulty="veteran")
+
+        assert veteran_sched.difficulty_budget <= 140
+        assert len(veteran_sched.events) > len(arcade_sched.events)
+
+        arcade_swarms = sum(1 for e in arcade_sched.events if e.archetype_id == "swarm_drone")
+        veteran_swarms = sum(1 for e in veteran_sched.events if e.archetype_id == "swarm_drone")
+        assert veteran_swarms > arcade_swarms
+        assert any(e.is_mini_boss for e in veteran_sched.events)
+        assert any(e.is_boss for e in veteran_sched.events)

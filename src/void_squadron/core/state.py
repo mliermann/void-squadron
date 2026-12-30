@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+from dataclasses import dataclass
 from enum import Enum
 
 from void_squadron.core.constants import (
@@ -66,10 +67,51 @@ class Difficulty(str, Enum):
     VETERAN = "veteran"
 
 
-_DIFFICULTY_BULLET_SPEED: dict[Difficulty, float] = {
-    Difficulty.CASUAL: 0.80,
-    Difficulty.ARCADE: 1.00,
-    Difficulty.VETERAN: 1.24,
+@dataclass(frozen=True, slots=True)
+class DifficultyProfile:
+    label: str
+    tagline: str
+    bullet_speed: float
+    fire_cooldown_scale: float
+    enemy_speed_scale: float
+    starting_lives: int
+    starting_bombs: int
+
+
+DIFFICULTY_ORDER: tuple[Difficulty, ...] = (
+    Difficulty.CASUAL,
+    Difficulty.ARCADE,
+    Difficulty.VETERAN,
+)
+
+DIFFICULTY_PROFILES: dict[Difficulty, DifficultyProfile] = {
+    Difficulty.CASUAL: DifficultyProfile(
+        label="CASUAL",
+        tagline="EXTRA LIFE & BOMB · SLOWER SHOTS",
+        bullet_speed=0.80,
+        fire_cooldown_scale=1.20,
+        enemy_speed_scale=0.90,
+        starting_lives=STARTING_LIVES + 1,
+        starting_bombs=STARTING_BOMBS + 1,
+    ),
+    Difficulty.ARCADE: DifficultyProfile(
+        label="ARCADE",
+        tagline="BASELINE ARCADE CHALLENGE",
+        bullet_speed=1.00,
+        fire_cooldown_scale=1.00,
+        enemy_speed_scale=1.00,
+        starting_lives=STARTING_LIVES,
+        starting_bombs=STARTING_BOMBS,
+    ),
+    Difficulty.VETERAN: DifficultyProfile(
+        label="VETERAN",
+        tagline="HEAVY SWARMS · FASTER FIRE · TOUGHER FOES",
+        bullet_speed=1.24,
+        fire_cooldown_scale=0.76,
+        enemy_speed_scale=1.14,
+        starting_lives=STARTING_LIVES,
+        starting_bombs=STARTING_BOMBS,
+    ),
 }
 
 
@@ -108,9 +150,32 @@ class GameSimulation:
         self.projectiles: list[ProjectileEntity] = []
         self.pickups: list[PickupEntity] = []
 
-        self.schedule: StageSchedule = build_stage_schedule(1, self.content, self.streams)
+        self.schedule: StageSchedule = build_stage_schedule(
+            1,
+            self.content,
+            self.streams,
+            difficulty=self.difficulty.value,
+        )
         self._spawn_cursor: int = 0
         self.background = BackgroundDirector(self.streams, self.schedule.biome)
+
+    def set_difficulty(self, difficulty: Difficulty) -> None:
+        self.difficulty = difficulty
+        if self.phase in (GamePhase.TITLE, GamePhase.GAME_OVER):
+            preview_streams = SeededStreams.from_seed(self.seed)
+            self.schedule = build_stage_schedule(
+                1,
+                self.content,
+                preview_streams,
+                difficulty=self.difficulty.value,
+            )
+            self.background.set_biome(self.schedule.biome)
+
+    def cycle_difficulty(self, delta: int = 1) -> Difficulty:
+        idx = DIFFICULTY_ORDER.index(self.difficulty)
+        next_diff = DIFFICULTY_ORDER[(idx + delta) % len(DIFFICULTY_ORDER)]
+        self.set_difficulty(next_diff)
+        return next_diff
 
     @property
     def multiplier(self) -> float:
@@ -126,6 +191,7 @@ class GameSimulation:
     def start_run(self, seed: int | None = None) -> None:
         if seed is not None:
             self.seed = seed
+        profile = DIFFICULTY_PROFILES[self.difficulty]
         self.streams = SeededStreams.from_seed(self.seed)
         self.tick = 0
         self.stage_index = 1
@@ -137,8 +203,8 @@ class GameSimulation:
         self.next_entity_id = 1
         self.screen_shake = 0.0
         self.player = PlayerState(
-            lives=STARTING_LIVES + (1 if self.difficulty == Difficulty.CASUAL else 0),
-            bombs=STARTING_BOMBS,
+            lives=profile.starting_lives,
+            bombs=profile.starting_bombs,
         )
         self.enemies.clear()
         self.projectiles.clear()
@@ -153,7 +219,12 @@ class GameSimulation:
         self.boss_spawned = False
         self.boss_defeated = False
         self.player.hit_this_stage = False
-        self.schedule = build_stage_schedule(stage_index, self.content, self.streams)
+        self.schedule = build_stage_schedule(
+            stage_index,
+            self.content,
+            self.streams,
+            difficulty=self.difficulty.value,
+        )
         self._spawn_cursor = 0
         self.background.set_biome(self.schedule.biome)
         self.events.emit(
@@ -223,6 +294,9 @@ class GameSimulation:
                 BossComponent("left_turret", -30.0, -6.0, max_hp // 3, max_hp // 3),
                 BossComponent("right_turret", 30.0, -6.0, max_hp // 3, max_hp // 3),
             ]
+        profile = DIFFICULTY_PROFILES[self.difficulty]
+        speed_scale = 1.0 if (ev.is_boss or ev.is_mini_boss) else profile.enemy_speed_scale
+        scaled_fire_cd = max(0.25, arch.fire_cooldown * profile.fire_cooldown_scale)
         enemy = EnemyEntity(
             entity_id=self.next_entity_id,
             archetype_id=arch.id,
@@ -233,12 +307,12 @@ class GameSimulation:
             hp=max_hp,
             max_hp=max_hp,
             radius=arch.radius,
-            speed=arch.speed,
+            speed=arch.speed * speed_scale,
             score_value=int(round(arch.score * ev.score_scale)),
             movement=arch.movement,
             fire_pattern=arch.fire_pattern,
-            fire_cooldown=arch.fire_cooldown,
-            fire_timer=max(0.8, arch.fire_cooldown * 0.7),
+            fire_cooldown=scaled_fire_cd,
+            fire_timer=max(0.55 if self.difficulty == Difficulty.VETERAN else 0.8, scaled_fire_cd * 0.7),
             max_phases=arch.phases,
             is_boss=ev.is_boss,
             is_mini_boss=ev.is_mini_boss,
@@ -320,7 +394,7 @@ class GameSimulation:
                 if e.entity_id != c.entity_id and distance(c.x, c.y, e.x, e.y) <= aura_r:
                     e.shielded = True
 
-        spd_scale = _DIFFICULTY_BULLET_SPEED[self.difficulty]
+        spd_scale = DIFFICULTY_PROFILES[self.difficulty].bullet_speed
         enemy_bullets = sum(1 for b in self.projectiles if not b.from_player)
 
         for e in list(self.enemies):

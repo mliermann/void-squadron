@@ -18,7 +18,13 @@ from void_squadron.core.constants import (
     MAX_PARTICLES,
 )
 from void_squadron.core.events import EventKind
-from void_squadron.core.state import Difficulty, GamePhase, GameSimulation
+from void_squadron.core.state import (
+    DIFFICULTY_ORDER,
+    DIFFICULTY_PROFILES,
+    Difficulty,
+    GamePhase,
+    GameSimulation,
+)
 from void_squadron.entities import InputFrame, ProjectileEntity
 from void_squadron.persistence.store import (
     HighScoreEntry,
@@ -43,6 +49,18 @@ COLOR_ROSE = (244, 63, 94)
 COLOR_EMERALD = (52, 211, 153)
 COLOR_FUCHSIA = (232, 121, 249)
 COLOR_HP_BG = (30, 41, 59)
+
+DIFFICULTY_COLORS: dict[Difficulty, tuple[int, int, int]] = {
+    Difficulty.CASUAL: COLOR_EMERALD,
+    Difficulty.ARCADE: COLOR_CYAN,
+    Difficulty.VETERAN: COLOR_ROSE,
+}
+
+# Logical layout of the 3 start-screen difficulty buttons
+DIFF_BTN_Y = LOGICAL_HEIGHT * 0.5 - 44.0
+DIFF_BTN_W = 108.0
+DIFF_BTN_H = 30.0
+DIFF_BTN_GAP = 118.0
 
 # Retro arcade font fallback chain (uses installed pixel fonts when available)
 TITLE_FONT_CHAIN: tuple[str, ...] = (
@@ -210,6 +228,55 @@ class VoidSquadronWindow(arcade.Window):
             anchor_x="center",
             anchor_y="top",
         )
+        self._diff_heading = arcade.Text(
+            text="SELECT DIFFICULTY",
+            x=self.width * 0.5,
+            y=self.height * 0.44,
+            color=COLOR_MUTED,
+            font_size=10,
+            font_name=HUD_FONT_CHAIN,
+            bold=True,
+            anchor_x="center",
+            anchor_y="center",
+        )
+        self._diff_labels: dict[Difficulty, arcade.Text] = {
+            diff: arcade.Text(
+                text=DIFFICULTY_PROFILES[diff].label,
+                x=self.width * 0.5,
+                y=self.height * 0.40,
+                color=DIFFICULTY_COLORS[diff],
+                font_size=12,
+                font_name=TITLE_FONT_CHAIN,
+                bold=True,
+                anchor_x="center",
+                anchor_y="center",
+            )
+            for diff in DIFFICULTY_ORDER
+        }
+        self._diff_tagline = arcade.Text(
+            text="",
+            x=self.width * 0.5,
+            y=self.height * 0.35,
+            color=COLOR_CYAN,
+            font_size=10,
+            font_name=HUD_FONT_CHAIN,
+            anchor_x="center",
+            anchor_y="center",
+        )
+
+    def _difficulty_button_center(self, diff: Difficulty) -> tuple[float, float]:
+        idx = DIFFICULTY_ORDER.index(diff)
+        lx = LOGICAL_WIDTH * 0.5 + (idx - 1) * DIFF_BTN_GAP
+        return lx, DIFF_BTN_Y
+
+    def _hit_test_difficulty(self, lx: float, ly: float) -> Difficulty | None:
+        if abs(ly - DIFF_BTN_Y) > DIFF_BTN_H * 0.5 + 4.0:
+            return None
+        for diff in DIFFICULTY_ORDER:
+            cx, _ = self._difficulty_button_center(diff)
+            if abs(lx - cx) <= DIFF_BTN_W * 0.5 + 4.0:
+                return diff
+        return None
 
     def _layout_text_objects(self) -> None:
         scale, ox, oy = self._viewport_transform()
@@ -229,19 +296,36 @@ class VoidSquadronWindow(arcade.Window):
         self._hud_bottom.font_size = max(9, round(6.2 * scale))
 
         self._title_shadow.x = cx + 2 * scale
-        self._title_shadow.y = cy + 36 * scale - 2 * scale
+        self._title_shadow.y = cy + 62 * scale - 2 * scale
         self._title_shadow.font_size = title_size
 
         self._title_main.x = cx
-        self._title_main.y = cy + 36 * scale
+        self._title_main.y = cy + 62 * scale
         self._title_main.font_size = title_size
 
         self._banner_sub.x = cx
-        self._banner_sub.y = cy - 16 * scale
+        self._banner_sub.y = cy + 12 * scale
         self._banner_sub.font_size = sub_size
 
+        self._diff_heading.x = cx
+        self._diff_heading.y = cy - 18 * scale
+        self._diff_heading.font_size = max(8, round(5.2 * scale))
+
+        btn_font = max(9, round(6.4 * scale))
+        for diff in DIFFICULTY_ORDER:
+            lx, ly = self._difficulty_button_center(diff)
+            sx, sy, _ = self._to_screen(lx, ly)
+            lbl = self._diff_labels[diff]
+            lbl.x = sx
+            lbl.y = sy
+            lbl.font_size = btn_font
+
+        self._diff_tagline.x = cx
+        self._diff_tagline.y = cy - 76 * scale
+        self._diff_tagline.font_size = max(8, round(5.6 * scale))
+
         self._banner_hint.x = cx
-        self._banner_hint.y = cy - 48 * scale
+        self._banner_hint.y = cy - 106 * scale
         self._banner_hint.font_size = hint_size
 
         self._boss_label.x = cx
@@ -362,6 +446,22 @@ class VoidSquadronWindow(arcade.Window):
 
     def on_key_press(self, symbol: int, modifiers: int) -> None:
         self._keys.add(symbol)
+        if self.sim.phase in (GamePhase.TITLE, GamePhase.GAME_OVER):
+            if symbol in (arcade.key.LEFT, arcade.key.A):
+                self.sim.cycle_difficulty(-1)
+                return
+            if symbol in (arcade.key.RIGHT, arcade.key.D):
+                self.sim.cycle_difficulty(1)
+                return
+            if symbol == arcade.key.KEY_1:
+                self.sim.set_difficulty(Difficulty.CASUAL)
+                return
+            if symbol == arcade.key.KEY_2:
+                self.sim.set_difficulty(Difficulty.ARCADE)
+                return
+            if symbol == arcade.key.KEY_3:
+                self.sim.set_difficulty(Difficulty.VETERAN)
+                return
         if symbol in (arcade.key.LSHIFT, arcade.key.RSHIFT, arcade.key.K):
             self._roll_pressed = True
         elif symbol in (arcade.key.P, arcade.key.ESCAPE):
@@ -387,9 +487,14 @@ class VoidSquadronWindow(arcade.Window):
         self._mouse_target = self._to_logical(float(x), float(y))
 
     def on_mouse_press(self, x: int, y: int, button: int, modifiers: int) -> None:
-        self._mouse_target = self._to_logical(float(x), float(y))
+        lx, ly = self._to_logical(float(x), float(y))
+        self._mouse_target = (lx, ly)
         if button == arcade.MOUSE_BUTTON_LEFT:
             if self.sim.phase in (GamePhase.TITLE, GamePhase.GAME_OVER):
+                picked = self._hit_test_difficulty(lx, ly)
+                if picked is not None:
+                    self.sim.set_difficulty(picked)
+                    return
                 self.sim.start_run()
             else:
                 self._mouse_firing = True
@@ -526,14 +631,56 @@ class VoidSquadronWindow(arcade.Window):
                 vol = self.settings.master_volume * self.settings.sfx_volume
                 self._sfx[sfx_name][ev.tick % len(self._sfx[sfx_name])].play(volume=vol)
 
-    def _draw_banner(self, title: str, subtitle: str, title_color: tuple[int, int, int]) -> None:
+    def _draw_difficulty_selector(self, scale: float) -> None:
+        self._diff_heading.draw()
+        for diff in DIFFICULTY_ORDER:
+            lx, ly = self._difficulty_button_center(diff)
+            sx, sy, _ = self._to_screen(lx, ly)
+            hw = DIFF_BTN_W * 0.5 * scale
+            hh = DIFF_BTN_H * 0.5 * scale
+            selected = diff == self.sim.difficulty
+            accent = DIFFICULTY_COLORS[diff]
+            fill = (accent[0], accent[1], accent[2], 52) if selected else (15, 23, 42, 185)
+            border = accent if selected else (71, 85, 105)
+            arcade.draw_lrbt_rectangle_filled(sx - hw, sx + hw, sy - hh, sy + hh, fill)
+            arcade.draw_lrbt_rectangle_outline(
+                sx - hw,
+                sx + hw,
+                sy - hh,
+                sy + hh,
+                border,
+                max(1.5, 2.0 * scale) if selected else max(1.0, scale),
+            )
+            lbl = self._diff_labels[diff]
+            lbl.color = COLOR_WHITE if selected else COLOR_MUTED
+            lbl.draw()
+
+        active_profile = DIFFICULTY_PROFILES[self.sim.difficulty]
+        self._diff_tagline.text = active_profile.tagline
+        self._diff_tagline.color = DIFFICULTY_COLORS[self.sim.difficulty]
+        self._diff_tagline.draw()
+
+    def _draw_banner(
+        self,
+        title: str,
+        subtitle: str,
+        title_color: tuple[int, int, int],
+        show_difficulty_selector: bool = False,
+    ) -> None:
+        scale, _, _ = self._viewport_transform()
         self._title_shadow.text = title
         self._title_main.text = title
         self._title_main.color = title_color
         self._banner_sub.text = subtitle
+        if show_difficulty_selector:
+            self._banner_hint.text = "←/→ OR 1-3 DIFFICULTY · ENTER LAUNCH · TAB MOUSE"
+        else:
+            self._banner_hint.text = "ARROWS/WASD · SPACE/J FIRE · SHIFT/K BOMB · TAB MOUSE"
         self._title_shadow.draw()
         self._title_main.draw()
         self._banner_sub.draw()
+        if show_difficulty_selector:
+            self._draw_difficulty_selector(scale)
         self._banner_hint.draw()
 
     def _draw_projectile(self, b: ProjectileEntity, scale: float) -> None:
@@ -767,20 +914,31 @@ class VoidSquadronWindow(arcade.Window):
         # Cached HUD text
         ctrl_mode = "MOUSE" if self._mouse_control_enabled else "KB/PAD"
         auto_label = "ON" if self._autofire else "OFF"
+        diff_label = DIFFICULTY_PROFILES[self.sim.difficulty].label
         self._hud_top.text = f"SCORE {self.sim.score:07d}  x{self.sim.multiplier:.1f}  STAGE {self.sim.stage_index}"
-        self._hud_bottom.text = f"LIVES {p.lives}  BOMBS {p.bombs}  AUTO {auto_label}  {ctrl_mode}  SEED {self.sim.seed}"
+        self._hud_bottom.text = f"{diff_label}  LIVES {p.lives}  BOMBS {p.bombs}  AUTO {auto_label}  {ctrl_mode}"
         self._hud_top.draw()
         self._hud_bottom.draw()
 
         # State banners
         if self.sim.phase == GamePhase.TITLE:
-            self._draw_banner("VOID SQUADRON", "PRESS ENTER OR CLICK TO LAUNCH", COLOR_AMBER)
+            self._draw_banner(
+                "VOID SQUADRON",
+                "PRESS ENTER OR CLICK TO LAUNCH",
+                COLOR_AMBER,
+                show_difficulty_selector=True,
+            )
         elif self.sim.phase == GamePhase.PAUSED:
             self._draw_banner("PAUSED", "PRESS P OR ESC TO RESUME", COLOR_CYAN)
         elif self.sim.phase == GamePhase.STAGE_CLEAR:
             self._draw_banner("STAGE CLEAR", f"ENTERING SECTOR {self.sim.stage_index + 1}", COLOR_EMERALD)
         elif self.sim.phase == GamePhase.GAME_OVER:
-            self._draw_banner("GAME OVER", f"SCORE {self.sim.score:07d} — ENTER OR CLICK", COLOR_FUCHSIA)
+            self._draw_banner(
+                "GAME OVER",
+                f"SCORE {self.sim.score:07d} — ENTER OR CLICK",
+                COLOR_FUCHSIA,
+                show_difficulty_selector=True,
+            )
 
 
 def run_game(seed: int = 1987, difficulty: str = "arcade", smoke_frames: int = 0) -> None:

@@ -148,3 +148,32 @@ def test_mini_boss_stage_boss_phases_clear_and_extra_life() -> None:
     assert sim.phase == GamePhase.PLAYING
     assert sim.multiplier >= 1.0
     assert len(sim.state_hash()) == 16
+
+
+def test_difficulty_selection_and_veteran_scaling() -> None:
+    sim = GameSimulation(seed=1987)
+    assert sim.difficulty == Difficulty.ARCADE
+    baseline_events = len(sim.schedule.events)
+
+    # Cycle from Arcade -> Veteran -> Casual -> Arcade on title screen
+    assert sim.cycle_difficulty(1) == Difficulty.VETERAN
+    veteran_events = len(sim.schedule.events)
+    assert veteran_events > baseline_events
+
+    assert sim.cycle_difficulty(1) == Difficulty.CASUAL
+    assert sim.cycle_difficulty(1) == Difficulty.ARCADE
+    assert len(sim.schedule.events) == baseline_events
+
+    # Start a Veteran run and verify faster firing, tougher HP, and more speed
+    arcade_sim = GameSimulation(seed=1987, difficulty=Difficulty.ARCADE)
+    arcade_sim.start_run()
+    arcade_sim._spawn_enemy(SpawnEvent(0.0, "scout", "klaed", 240.0, 500.0, hp_scale=1.0))
+
+    sim.set_difficulty(Difficulty.VETERAN)
+    sim.start_run()
+    vet_ev = next(e for e in sim.schedule.events if e.archetype_id == "scout")
+    sim._spawn_enemy(vet_ev)
+
+    assert sim.enemies[0].hp > arcade_sim.enemies[0].hp
+    assert sim.enemies[0].fire_cooldown < arcade_sim.enemies[0].fire_cooldown
+    assert sim.enemies[0].speed > arcade_sim.enemies[0].speed
