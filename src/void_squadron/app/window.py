@@ -10,6 +10,11 @@ from pathlib import Path
 import arcade
 
 from void_squadron.audio.cache import SFX_NAMES, ensure_audio_cache, music_stem_specs
+from void_squadron.audio.playlist import (
+    discover_ogg_tracks,
+    format_track_label,
+    next_track_index,
+)
 from void_squadron.core.constants import (
     FIXED_DT,
     LOGICAL_HEIGHT,
@@ -28,6 +33,8 @@ from void_squadron.core.events import EventKind
 from void_squadron.core.state import (
     DIFFICULTY_ORDER,
     DIFFICULTY_PROFILES,
+    STAGE_CLEAR_COLLECT_SECONDS,
+    STAGE_CLEAR_DURATION,
     Difficulty,
     GamePhase,
     GameSimulation,
@@ -83,6 +90,22 @@ DIFF_BTN_GAP = 118.0
 AUTO_BTN_Y = LOGICAL_HEIGHT * 0.5 - 86.0
 AUTO_BTN_W = 186.0
 AUTO_BTN_H = 26.0
+
+MUSIC_BTN_Y = LOGICAL_HEIGHT * 0.5 - 118.0
+MUSIC_BTN_W = 228.0
+MUSIC_BTN_H = 24.0
+
+NEXT_TRACK_BTN_X = LOGICAL_WIDTH - 54.0
+NEXT_TRACK_BTN_Y = LOGICAL_HEIGHT - 54.0
+NEXT_TRACK_BTN_W = 88.0
+NEXT_TRACK_BTN_H = 18.0
+
+PLAYER_ENGINE_SPECS: tuple[tuple[str, str, int, int], ...] = (
+    ("base_engine", "base_engine", 3, 4),
+    ("big_pulse_engine", "big_pulse_engine", 4, 4),
+    ("burst_engine", "burst_engine", 7, 6),
+    ("supercharged_engine", "supercharged_engine", 4, 4),
+)
 
 # Sci-fi pixel fonts bundled directly with Arcade 3.3 (plus crisp fallbacks)
 TITLE_FONT_CHAIN: tuple[str, ...] = (
@@ -148,6 +171,7 @@ class VoidSquadronWindow(arcade.Window):
         record_dir: str | None = None,
         sample_every: int = 10,
         replay_path: str | None = None,
+        music_source: str | None = None,
     ) -> None:
         super().__init__(
             width=LOGICAL_WIDTH * DEFAULT_WINDOW_SCALE,
@@ -198,8 +222,23 @@ class VoidSquadronWindow(arcade.Window):
         self._mouse_firing = False
         self._mouse_target: tuple[float, float] | None = None
         self._textures: dict[str, arcade.Texture] = {}
+        self._player_engine_base: dict[str, arcade.Texture] = {}
+        self._player_engine_fx: dict[tuple[str, str], list[arcade.Texture]] = {}
         self._sfx: dict[str, list[arcade.Sound]] = {}
         self._music: dict[str, arcade.Sound] = {}
+        self._proc_track_keys: list[str] = []
+        self._proc_track_offset: int = 0
+        self._external_track_paths: list[Path] = discover_ogg_tracks()
+        self._external_track_sounds: dict[Path, arcade.Sound] = {}
+        self._external_track_index: int = 0
+        if music_source == "ogg":
+            self._use_external_music = bool(self._external_track_paths)
+        elif music_source == "procedural":
+            self._use_external_music = False
+        else:
+            self._use_external_music = bool(
+                self.settings.use_external_music and self._external_track_paths
+            )
         self._music_player: object | None = None
         self._music_track_key: str | None = None
         self._music_last_vol: float = -1.0
@@ -464,6 +503,16 @@ class VoidSquadronWindow(arcade.Window):
             color=COLOR_GOLD, font_size=10, font_name=TITLE_FONT_CHAIN,
             bold=True, anchor_x="center", anchor_y="center",
         )
+        self._music_btn_label = arcade.Text(
+            text="MUSIC: PROCEDURAL [U]", x=self.width * 0.5, y=self.height * 0.32,
+            color=COLOR_CYAN, font_size=9, font_name=HUD_FONT_CHAIN,
+            bold=True, anchor_x="center", anchor_y="center",
+        )
+        self._next_track_btn_label = arcade.Text(
+            text="♪ NEXT [N]", x=self.width - 54, y=self.height - 54,
+            color=COLOR_CYAN, font_size=8, font_name=HUD_FONT_CHAIN,
+            bold=True, anchor_x="center", anchor_y="center",
+        )
         self._debug_hud_text = arcade.Text(
             text="", x=16, y=self.height - 64,
             color=COLOR_EMERALD, font_size=9, font_name=HUD_FONT_CHAIN,
@@ -503,6 +552,18 @@ class VoidSquadronWindow(arcade.Window):
         return (
             abs(lx - LOGICAL_WIDTH * 0.5) <= AUTO_BTN_W * 0.5 + 4.0
             and abs(ly - AUTO_BTN_Y) <= AUTO_BTN_H * 0.5 + 4.0
+        )
+
+    def _hit_test_music_button(self, lx: float, ly: float) -> bool:
+        return (
+            abs(lx - LOGICAL_WIDTH * 0.5) <= MUSIC_BTN_W * 0.5 + 4.0
+            and abs(ly - MUSIC_BTN_Y) <= MUSIC_BTN_H * 0.5 + 4.0
+        )
+
+    def _hit_test_next_track_button(self, lx: float, ly: float) -> bool:
+        return (
+            abs(lx - NEXT_TRACK_BTN_X) <= NEXT_TRACK_BTN_W * 0.5 + 4.0
+            and abs(ly - NEXT_TRACK_BTN_Y) <= NEXT_TRACK_BTN_H * 0.5 + 4.0
         )
 
     def _layout_text_objects(self) -> None:
@@ -588,9 +649,19 @@ class VoidSquadronWindow(arcade.Window):
         self._autoplay_btn_label.y = ay
         self._autoplay_btn_label.font_size = max(8, round(5.5 * scale))
 
+        mx, my, _ = self._to_screen(LOGICAL_WIDTH * 0.5, MUSIC_BTN_Y)
+        self._music_btn_label.x = mx
+        self._music_btn_label.y = my
+        self._music_btn_label.font_size = max(7, round(4.6 * scale))
+
+        nx, ny, _ = self._to_screen(NEXT_TRACK_BTN_X, NEXT_TRACK_BTN_Y)
+        self._next_track_btn_label.x = nx
+        self._next_track_btn_label.y = ny
+        self._next_track_btn_label.font_size = max(7, round(4.1 * scale))
+
         self._banner_hint.x = cx
-        self._banner_hint.y = cy - 122 * scale
-        self._banner_hint.font_size = max(8, round(4.8 * scale))
+        self._banner_hint.y = cy - 146 * scale
+        self._banner_hint.font_size = max(8, round(4.6 * scale))
 
         self._boss_label.x = cx
         self._boss_label.y = oy + (LOGICAL_HEIGHT - 56) * scale
@@ -638,9 +709,15 @@ class VoidSquadronWindow(arcade.Window):
                 mp = cache_dir / spec.filename
                 if mp.exists():
                     self._music[spec.key] = arcade.load_sound(str(mp), streaming=False)
+            self._proc_track_keys = [
+                key
+                for key in self._music
+                if key.startswith("wave:") or key in ("wave", "mini_boss", "boss", "calm")
+            ]
         except Exception:
             self._sfx.clear()
             self._music.clear()
+            self._proc_track_keys.clear()
 
     def _stop_music(self) -> None:
         player = self._music_player
@@ -654,33 +731,138 @@ class VoidSquadronWindow(arcade.Window):
         except Exception:
             pass
 
+    def _get_external_sound(self, path: Path) -> arcade.Sound | None:
+        sound = self._external_track_sounds.get(path)
+        if sound is not None:
+            return sound
+        try:
+            sound = arcade.load_sound(str(path), streaming=True)
+            self._external_track_sounds[path] = sound
+            return sound
+        except Exception:
+            return None
+
+    def _show_track_toast(self, label: str, color: tuple[int, int, int] = COLOR_CYAN) -> None:
+        self._toast_text_str = label
+        self._toast_timer = 2.0
+        self._toast_color = color
+
+    def _toggle_music_source(self) -> None:
+        if not self._external_track_paths:
+            self._use_external_music = False
+            self._show_track_toast("NO OGG TRACKS FOUND", COLOR_AMBER)
+            return
+        self._use_external_music = not self._use_external_music
+        self.settings.use_external_music = self._use_external_music
+        save_settings(self.settings)
+        self._stop_music()
+        self._sync_music(self._active_sim())
+        if self._use_external_music:
+            path = self._external_track_paths[self._external_track_index]
+            self._show_track_toast(f"♪ OGG: {format_track_label(path)}", COLOR_EMERALD)
+        else:
+            self._show_track_toast("♪ MUSIC: PROCEDURAL SYNTH", COLOR_CYAN)
+
+    def _advance_music_track(self, view_sim: GameSimulation, show_toast: bool = True) -> None:
+        if self._use_external_music and self._external_track_paths:
+            self._external_track_index = next_track_index(
+                self._external_track_index, len(self._external_track_paths), 1
+            )
+            self._stop_music()
+            self._sync_music(view_sim)
+            if show_toast:
+                path = self._external_track_paths[self._external_track_index]
+                self._show_track_toast(f"♪ {format_track_label(path)}", COLOR_CYAN)
+            return
+        if self._proc_track_keys:
+            prev_key = self._music_track_key
+            self._proc_track_offset = next_track_index(
+                self._proc_track_offset, len(self._proc_track_keys), 1
+            )
+            if (
+                len(self._proc_track_keys) > 1
+                and self._proc_track_keys[self._proc_track_offset] == prev_key
+            ):
+                self._proc_track_offset = next_track_index(
+                    self._proc_track_offset, len(self._proc_track_keys), 1
+                )
+            self._stop_music()
+            self._sync_music(view_sim)
+            if show_toast:
+                key = self._proc_track_keys[self._proc_track_offset]
+                pretty = key.replace("wave:", "").replace("_", " ").upper()
+                self._show_track_toast(f"♪ SYNTH: {pretty}", COLOR_CYAN)
+
     def _desired_music_state(self, view_sim: GameSimulation) -> tuple[str, float]:
+        if self._use_external_music and self._external_track_paths:
+            idx = self._external_track_index % len(self._external_track_paths)
+            key = f"ext:{idx}"
+            if self._replay_bundle is None and self.sim.phase == GamePhase.PAUSED:
+                return (key, 0.38)
+            if (
+                self._replay_bundle is None
+                and self.sim.phase == GamePhase.TITLE
+                and not self._autoplay_active
+            ):
+                return (key, 0.72)
+            if view_sim.phase == GamePhase.STAGE_CLEAR:
+                return (key, 0.92)
+            if view_sim.phase == GamePhase.GAME_OVER:
+                return (key, 0.55)
+            return (key, 1.0)
         if self._replay_bundle is None and self.sim.phase == GamePhase.PAUSED:
             return (self._music_track_key or "calm", 0.38)
-        if self._replay_bundle is None and self.sim.phase == GamePhase.TITLE and not self._autoplay_active:
+        if (
+            self._replay_bundle is None
+            and self.sim.phase == GamePhase.TITLE
+            and not self._autoplay_active
+        ):
             return ("calm", 0.72)
         if view_sim.phase == GamePhase.STAGE_CLEAR:
+            if self._proc_track_keys:
+                return (self._proc_track_keys[self._proc_track_offset], 0.92)
             return ("calm", 0.90)
         if view_sim.phase == GamePhase.GAME_OVER:
             return ("calm", 0.55)
         boss = view_sim.active_boss
         if boss is not None:
             return ("boss" if boss.is_boss else "mini_boss", 1.0)
+        if self._proc_track_offset > 0 and self._proc_track_keys:
+            return (self._proc_track_keys[self._proc_track_offset], 1.0)
         biome_key = f"wave:{view_sim.schedule.biome.id}"
         return (biome_key if biome_key in self._music else "wave", 1.0)
 
     def _sync_music(self, view_sim: GameSimulation) -> None:
-        if not self._music:
-            return
         if self.smoke_frames > 0:
             return
+        use_ext = self._use_external_music and bool(self._external_track_paths)
+        if not use_ext and not self._music:
+            return
         track_key, duck_mult = self._desired_music_state(view_sim)
-        if track_key not in self._music:
-            track_key = next(iter(self._music))
+        sound: arcade.Sound | None
+        if use_ext and track_key.startswith("ext:"):
+            idx = int(track_key.split(":", 1)[1]) % len(self._external_track_paths)
+            sound = self._get_external_sound(self._external_track_paths[idx])
+            if sound is None:
+                # Fall back to procedural synthesis if an OGG fails to decode
+                self._use_external_music = False
+                if not self._music:
+                    return
+                track_key, duck_mult = self._desired_music_state(view_sim)
+                sound = self._music.get(track_key)
+        else:
+            if track_key not in self._music:
+                track_key = next(iter(self._music))
+            sound = self._music.get(track_key)
+        if sound is None:
+            return
         target_vol = (
             0.0
             if self.settings.muted
-            else max(0.0, min(1.0, self.settings.master_volume * self.settings.music_volume * duck_mult))
+            else max(
+                0.0,
+                min(1.0, self.settings.master_volume * self.settings.music_volume * duck_mult),
+            )
         )
         if target_vol <= 0.001:
             self._stop_music()
@@ -688,7 +870,6 @@ class VoidSquadronWindow(arcade.Window):
         if self._music_player is None or track_key != self._music_track_key:
             self._stop_music()
             try:
-                sound = self._music[track_key]
                 self._music_player = sound.play(volume=target_vol, loop=True)
                 self._music_track_key = track_key
                 self._music_last_vol = target_vol
@@ -710,6 +891,29 @@ class VoidSquadronWindow(arcade.Window):
         )
         if player_path.exists():
             self._textures["player"] = arcade.load_texture(str(player_path))
+        # Player engine hardware + animated idle/powering flame strips (48x48 per frame)
+        player_dir = ASSETS_ROOT / "sprites/player"
+        for eng_id, suffix, idle_count, power_count in PLAYER_ENGINE_SPECS:
+            base_name = f"main_ship_main_ship_-_engines_pngs_main_ship_-_engines_-_{suffix}.png"
+            base_path = player_dir / base_name
+            if base_path.exists():
+                self._player_engine_base[eng_id] = arcade.load_texture(str(base_path))
+            for state, count in (("idle", idle_count), ("powering", power_count)):
+                fx_name = (
+                    "main_ship_main_ship_-_engine_effects_pngs_main_ship_-_engines_-_"
+                    f"{suffix}_-_{state}.png"
+                )
+                fx_path = player_dir / fx_name
+                if fx_path.exists():
+                    try:
+                        sheet = arcade.load_spritesheet(str(fx_path))
+                        frames = sheet.get_texture_grid(
+                            size=(48, 48), columns=count, count=count
+                        )
+                        if frames:
+                            self._player_engine_fx[(eng_id, state)] = list(frames)
+                    except Exception:
+                        pass
         for enemy in self.sim.content.enemies.values():
             for faction, rel in enemy.faction_sprites.items():
                 fp = ASSETS_ROOT / rel
@@ -875,6 +1079,10 @@ class VoidSquadronWindow(arcade.Window):
             self.settings.muted = not self.settings.muted
             save_settings(self.settings)
             self._sync_music(self._active_sim())
+        elif symbol == arcade.key.U:
+            self._toggle_music_source()
+        elif symbol == arcade.key.N:
+            self._advance_music_track(self._active_sim(), show_toast=True)
         elif symbol == arcade.key.F:
             self._autofire = not self._autofire
         elif symbol == arcade.key.TAB:
@@ -906,8 +1114,14 @@ class VoidSquadronWindow(arcade.Window):
                 if self._hit_test_autoplay_button(lx, ly):
                     self._start_autoplay()
                     return
+                if self._hit_test_music_button(lx, ly):
+                    self._toggle_music_source()
+                    return
                 self._start_player_run()
             else:
+                if self._hit_test_next_track_button(lx, ly):
+                    self._advance_music_track(self._active_sim(), show_toast=True)
+                    return
                 self._mouse_firing = True
         elif button == arcade.MOUSE_BUTTON_RIGHT:
             if self.sim.phase == GamePhase.PLAYING and not self._autoplay_active:
@@ -1162,6 +1376,9 @@ class VoidSquadronWindow(arcade.Window):
                         color=spark_color,
                         life=self._fx_rng.uniform(0.12, 0.28),
                     )
+            elif ev.kind == EventKind.STAGE_CLEAR:
+                if not silent:
+                    self._advance_music_track(sim, show_toast=True)
             elif ev.kind == EventKind.GAME_OVER:
                 self._spawn_explosion(sim.player.x, sim.player.y, count=52, speed_max=260.0, palette=player_palette, ring_radius=78.0, life_max=0.9)
                 if self._replay_bundle is not None:
@@ -1284,6 +1501,31 @@ class VoidSquadronWindow(arcade.Window):
         arcade.draw_lrbt_rectangle_outline(ax - ahw, ax + ahw, ay - ahh, ay + ahh, COLOR_GOLD, max(1.2, 1.4 * scale))
         self._autoplay_btn_label.draw()
 
+        # Clickable music source toggle button (procedural synth vs public/assets/audio OGG)
+        mx, my, _ = self._to_screen(LOGICAL_WIDTH * 0.5, MUSIC_BTN_Y)
+        mhw = MUSIC_BTN_W * 0.5 * scale
+        mhh = MUSIC_BTN_H * 0.5 * scale
+        ext_count = len(self._external_track_paths)
+        if self._use_external_music and ext_count > 0:
+            music_label = f"MUSIC: OGG TRACKS ({ext_count}) [U]"
+            music_accent = COLOR_EMERALD
+        elif ext_count > 0:
+            music_label = "MUSIC: PROCEDURAL [U]"
+            music_accent = COLOR_CYAN
+        else:
+            music_label = "MUSIC: PROCEDURAL (NO OGG)"
+            music_accent = COLOR_MUTED
+        arcade.draw_lrbt_rectangle_filled(
+            mx - mhw, mx + mhw, my - mhh, my + mhh,
+            (music_accent[0], music_accent[1], music_accent[2], 32),
+        )
+        arcade.draw_lrbt_rectangle_outline(
+            mx - mhw, mx + mhw, my - mhh, my + mhh, music_accent, max(1.0, 1.2 * scale)
+        )
+        self._music_btn_label.text = music_label
+        self._music_btn_label.color = music_accent
+        self._music_btn_label.draw()
+
     def _draw_banner(
         self,
         title: str,
@@ -1297,9 +1539,9 @@ class VoidSquadronWindow(arcade.Window):
         self._title_main.color = title_color
         self._banner_sub.text = subtitle
         if show_difficulty_selector:
-            self._banner_hint.text = "←/→ 1-3 DIFFICULTY · E AUTO-PLAY · ENTER LAUNCH"
+            self._banner_hint.text = "←/→ 1-3 DIFF · E AUTO · U MUSIC · ENTER LAUNCH"
         else:
-            self._banner_hint.text = "ARROWS/WASD · SPACE/J FIRE · SHIFT/K BOMB · TAB MOUSE"
+            self._banner_hint.text = "ARROWS/WASD · SPACE/J FIRE · SHIFT/K BOMB · N TRACK"
         self._title_shadow.draw()
         self._title_main.draw()
         self._banner_sub.draw()
@@ -1425,9 +1667,38 @@ class VoidSquadronWindow(arcade.Window):
                 arcade.draw_circle_filled(ix, iy, 7 * scale, COLOR_AMBER)
                 arcade.draw_circle_outline(ix, iy, 9.5 * scale, COLOR_WHITE, max(1, round(scale)))
 
-        # Player ship
+        # Player ship + animated engine hardware and thrust effect sprites (48x48 aligned)
         p = sim.player
         px, py, _ = self._to_screen(p.x, p.y)
+        is_warping = sim.phase == GamePhase.STAGE_CLEAR and sim.background.warp_factor > 1.25
+        is_moving = math.hypot(p.vx, p.vy) > 12.0
+        if is_warping:
+            eng_id = "supercharged_engine"
+            eng_state = "powering"
+            anim_fps = 18.0
+        elif p.speed_timer > 0.0:
+            eng_id = "burst_engine"
+            eng_state = "powering" if is_moving else "idle"
+            anim_fps = 14.0 if is_moving else 9.0
+        else:
+            eng_id = "base_engine"
+            eng_state = "powering" if is_moving else "idle"
+            anim_fps = 13.0 if is_moving else 7.5
+        eng_base = self._player_engine_base.get(eng_id) or self._player_engine_base.get(
+            "base_engine"
+        )
+        if eng_base:
+            arcade.draw_texture_rect(
+                eng_base, arcade.XYWH(px, py, 48 * scale, 48 * scale), pixelated=True
+            )
+        fx_frames = self._player_engine_fx.get((eng_id, eng_state)) or self._player_engine_fx.get(
+            ("base_engine", eng_state)
+        )
+        if fx_frames:
+            fx_tex = fx_frames[int(self._elapsed * anim_fps) % len(fx_frames)]
+            arcade.draw_texture_rect(
+                fx_tex, arcade.XYWH(px, py, 48 * scale, 48 * scale), pixelated=True
+            )
         tex = self._textures.get("player")
         if tex:
             arcade.draw_texture_rect(tex, arcade.XYWH(px, py, 48 * scale, 48 * scale), pixelated=True)
@@ -1615,6 +1886,18 @@ class VoidSquadronWindow(arcade.Window):
         self._lbl_high.draw()
         self._val_high.draw()
 
+        if not on_title_attract and self._replay_bundle is None:
+            ntx, nty, _ = self._to_screen(NEXT_TRACK_BTN_X, NEXT_TRACK_BTN_Y)
+            nhw = NEXT_TRACK_BTN_W * 0.5 * scale
+            nhh = NEXT_TRACK_BTN_H * 0.5 * scale
+            arcade.draw_lrbt_rectangle_filled(
+                ntx - nhw, ntx + nhw, nty - nhh, nty + nhh, (15, 23, 42, 165)
+            )
+            arcade.draw_lrbt_rectangle_outline(
+                ntx - nhw, ntx + nhw, nty - nhh, nty + nhh, (56, 189, 248, 160), max(1.0, scale)
+            )
+            self._next_track_btn_label.draw()
+
         if self._toast_timer > 0.0 and int(self._toast_timer * 10.0) % 2 == 0:
             self._toast_banner.text = self._toast_text_str
             self._toast_banner.color = self._toast_color
@@ -1653,7 +1936,13 @@ class VoidSquadronWindow(arcade.Window):
         elif self._replay_bundle is None and self.sim.phase == GamePhase.PAUSED:
             self._draw_banner("PAUSED", "PRESS P OR ESC TO RESUME", COLOR_CYAN)
         elif self.sim.phase == GamePhase.STAGE_CLEAR:
-            self._draw_banner("STAGE CLEAR", f"ENTERING SECTOR {self.sim.stage_index + 1}", COLOR_EMERALD)
+            elapsed_clear = max(0.0, STAGE_CLEAR_DURATION - self.sim.stage_clear_timer)
+            if elapsed_clear < STAGE_CLEAR_COLLECT_SECONDS:
+                warp_in = max(0.1, STAGE_CLEAR_COLLECT_SECONDS - elapsed_clear)
+                sub = f"COLLECT BONUS ITEMS · WARP IN {warp_in:.1f}S"
+            else:
+                sub = f"WARPING TO SECTOR {self.sim.stage_index + 1}"
+            self._draw_banner("STAGE CLEAR", sub, COLOR_EMERALD)
         elif self._replay_bundle is not None and self.sim.phase == GamePhase.GAME_OVER:
             self._draw_banner(
                 "REPLAY END",
@@ -1679,6 +1968,7 @@ def run_game(
     record_dir: str | None = None,
     sample_every: int = 10,
     replay_path: str | None = None,
+    music_source: str | None = None,
 ) -> None:
     VoidSquadronWindow(
         seed=seed,
@@ -1690,5 +1980,6 @@ def run_game(
         record_dir=record_dir,
         sample_every=sample_every,
         replay_path=replay_path,
+        music_source=music_source,
     )
     arcade.run()

@@ -51,6 +51,7 @@ class GameSettings:
     music_volume: float = 0.55
     sfx_volume: float = 0.80
     muted: bool = False
+    use_external_music: bool = False
 
 
 @dataclass(slots=True)
@@ -116,6 +117,7 @@ def load_settings(data_dir: Path | None = None) -> GameSettings:
             music_volume=max(0.0, min(1.0, float(raw.get("music_volume", 0.55)))),
             sfx_volume=max(0.0, min(1.0, float(raw.get("sfx_volume", 0.80)))),
             muted=bool(raw.get("muted", False)),
+            use_external_music=bool(raw.get("use_external_music", False)),
         )
     except (OSError, ValueError, TypeError):
         return GameSettings()

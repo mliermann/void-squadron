@@ -170,6 +170,19 @@ class BackgroundDirector:
         self.transition_progress = 0.0
         self._cache.clear()
 
+    def reset_for_stage(self, biome: BiomeDef, stage_index: int, master_seed: int) -> None:
+        """Replace background streams and reset scroll origin for a freshly warped stage."""
+        from void_squadron.core.rng import derive_stream_seed
+
+        stage_seed = derive_stream_seed(master_seed, f"stage_bg:{stage_index}")
+        self._streams = SeededStreams.from_seed(stage_seed)
+        self.biome = biome
+        self.scroll_y = 0.0
+        self.transition_progress = 1.0
+        self.warp_factor = 1.0
+        self.current_scroll_speed = 72.0
+        self._cache.clear()
+
     def update(
         self,
         dt: float,

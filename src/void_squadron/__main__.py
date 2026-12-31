@@ -143,6 +143,15 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Regenerate cached procedural WAV SFX and music stems then exit.",
     )
+    parser.add_argument(
+        "--music-source",
+        choices=("procedural", "ogg"),
+        default=None,
+        help=(
+            "Override music source: procedurally generated tracks or "
+            "public/assets/audio OGG files."
+        ),
+    )
     return parser
 
 
@@ -251,6 +260,7 @@ def main(argv: list[str] | None = None) -> int:
         record_dir=args.record or None,
         sample_every=max(1, args.sample_every),
         replay_path=args.replay or None,
+        music_source=args.music_source,
     )
     return 0
 

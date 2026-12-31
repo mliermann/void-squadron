@@ -80,6 +80,10 @@ class GamePhase(str, Enum):
     GAME_OVER = "game_over"
 
 
+STAGE_CLEAR_DURATION = 4.8
+STAGE_CLEAR_COLLECT_SECONDS = 3.0
+
+
 class Difficulty(str, Enum):
     CASUAL = "casual"
     ARCADE = "arcade"
@@ -356,7 +360,7 @@ class GameSimulation:
             difficulty=self.difficulty.value,
         )
         self._spawn_cursor = 0
-        self.background.set_biome(self.schedule.biome)
+        self.background.reset_for_stage(self.schedule.biome, stage_index, self.seed)
         self.events.emit(
             GameEvent(EventKind.STAGE_ENTER, self.tick, tag=self.schedule.biome.id, value=stage_index)
         )
@@ -390,8 +394,11 @@ class GameSimulation:
 
         warp_factor = 1.0
         if self.phase == GamePhase.STAGE_CLEAR:
-            clear_prog = max(0.0, min(1.0, 1.0 - (self.stage_clear_timer / 4.0)))
-            warp_factor = 1.0 + math.sin(clear_prog * math.pi) * 5.67
+            elapsed_clear = max(0.0, STAGE_CLEAR_DURATION - self.stage_clear_timer)
+            if elapsed_clear > STAGE_CLEAR_COLLECT_SECONDS:
+                warp_span = max(0.1, STAGE_CLEAR_DURATION - STAGE_CLEAR_COLLECT_SECONDS)
+                warp_prog = min(1.0, (elapsed_clear - STAGE_CLEAR_COLLECT_SECONDS) / warp_span)
+                warp_factor = 1.0 + (warp_prog**1.6) * 7.0
 
         self.background.update(dt, player_x=self.player.x, warp_factor=warp_factor)
 
@@ -400,6 +407,14 @@ class GameSimulation:
 
         if self.phase == GamePhase.STAGE_CLEAR:
             self.stage_clear_timer -= dt
+            collect_inp = InputFrame(
+                move_x=inp.move_x,
+                move_y=inp.move_y,
+                fire=False,
+                focus=inp.focus,
+                roll_or_bomb=False,
+            )
+            self._update_player(collect_inp, dt)
             self._update_pickups(dt)
             if self.stage_clear_timer <= 0.0:
                 self.phase = GamePhase.PLAYING
@@ -1170,7 +1185,7 @@ class GameSimulation:
                 )
                 self._emit_stage_summary(cleared=True)
             self.phase = GamePhase.STAGE_CLEAR
-            self.stage_clear_timer = 4.0
+            self.stage_clear_timer = STAGE_CLEAR_DURATION
 
     def _handle_player_hit(
         self,
@@ -1289,9 +1304,12 @@ class GameSimulation:
     def _update_pickups(self, dt: float) -> None:
         p = self.player
         kept: list[PickupEntity] = []
+        in_clear = self.phase == GamePhase.STAGE_CLEAR
+        move_scale = 0.55 if in_clear else 1.0
         for item in self.pickups:
-            item.y += item.vy * dt
-            item.ttl -= dt
+            item.y += item.vy * dt * move_scale
+            if not in_clear:
+                item.ttl -= dt
             if distance(item.x, item.y, p.x, p.y) <= PLAYER_PICKUP_RADIUS + item.radius:
                 self._apply_pickup(item.pickup_id)
                 continue
