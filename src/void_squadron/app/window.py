@@ -53,7 +53,6 @@ from void_squadron.rendering import BackgroundRenderer
 from void_squadron.rendering.sprite_manifest import (
     ENEMY_DESTRUCTION_SPECS,
     ENEMY_ENGINE_SPECS,
-    ENEMY_PROJECTILE_SPECS,
     LARGE_SHIP_CLASSES,
     PICKUP_FPS,
     PICKUP_FRAME_COUNT,
@@ -61,15 +60,11 @@ from void_squadron.rendering.sprite_manifest import (
     PLAYER_ENGINE_BASE_PATHS,
     PLAYER_ENGINE_FX_SPECS,
     PLAYER_HULL_PATHS,
-    PLAYER_PROJECTILE_SPECS,
     PLAYER_SHIELD_SPECS,
     PLAYER_WEAPON_SPECS,
-    PROJECTILE_SPRITE_DRAW_DIMS,
     SpriteStripSpec,
-    projectile_draw_angle_deg,
     resolve_player_hull_key,
     resolve_player_weapon_key,
-    resolve_projectile_sprite_key,
     ship_class_for_archetype,
 )
 from void_squadron.persistence.store import (
@@ -267,7 +262,6 @@ class VoidSquadronWindow(arcade.Window):
         self._player_shields: dict[str, list[arcade.Texture]] = {}
         self._player_invuln_frames: list[arcade.Texture] = []
         self._player_weapon_frames: dict[str, list[arcade.Texture]] = {}
-        self._projectile_frames: dict[str, tuple[SpriteStripSpec, list[arcade.Texture]]] = {}
         self._enemy_engine_frames: dict[
             tuple[str, str], tuple[SpriteStripSpec, list[arcade.Texture]]
         ] = {}
@@ -1116,16 +1110,6 @@ class VoidSquadronWindow(arcade.Window):
             if frames:
                 self._player_weapon_frames[weapon_key] = frames
 
-        # Player and enemy faction projectile strips for hybrid bullet rendering.
-        for proj_key, spec in PLAYER_PROJECTILE_SPECS.items():
-            frames = self._load_sheet_frames(spec)
-            if frames:
-                self._projectile_frames[f"player:{proj_key}"] = (spec, frames)
-        for (faction, proj_name), spec in ENEMY_PROJECTILE_SPECS.items():
-            frames = self._load_sheet_frames(spec)
-            if frames:
-                self._projectile_frames[f"enemy:{faction}:{proj_name}"] = (spec, frames)
-
         # Enemy base hulls (all factions).
         for enemy in self.sim.content.enemies.values():
             for faction, rel in enemy.faction_sprites.items():
@@ -1942,66 +1926,14 @@ class VoidSquadronWindow(arcade.Window):
             self._draw_high_scores_panel(scale)
         self._banner_hint.draw()
 
-    def _draw_projectile(
-        self, b: ProjectileEntity, scale: float, primary_tier: int = 1
-    ) -> None:
-        """Render projectiles using hybrid sprite strips with high-contrast vector fallback."""
+    def _draw_projectile(self, b: ProjectileEntity, scale: float) -> None:
+        """Render diverse rotated bullet silhouettes proportioned to the 48x48 player ship."""
         bx, by, _ = self._to_screen(b.x, b.y)
         col = _hex_to_rgb(b.color, COLOR_CYAN if b.from_player else COLOR_ROSE)
         angle = math.atan2(b.vy, b.vx)
         ca, sa = math.cos(angle), math.sin(angle)
         nx, ny = -sa, ca
         kind = b.kind
-
-        if not self.settings.high_contrast_bullets:
-            sprite_key = resolve_projectile_sprite_key(
-                kind=kind,
-                from_player=b.from_player,
-                source_faction=b.source_faction,
-                source_archetype=b.source_archetype,
-                primary_tier=primary_tier,
-            )
-            if sprite_key is not None:
-                entry = self._projectile_frames.get(sprite_key)
-                if entry is not None:
-                    spec, frames = entry
-                    fade = 1.0
-                    if kind == "mine":
-                        if b.mine_state == "fading":
-                            fade = max(
-                                0.0, min(1.0, b.mine_timer / max(0.05, MINE_FADE_SECONDS))
-                            )
-                        elif b.mine_state == "priming":
-                            prime_prog = 1.0 - max(
-                                0.0, min(1.0, b.mine_timer / max(0.05, MINE_PRIME_SECONDS))
-                            )
-                            danger_r = MINE_BLAST_RADIUS * scale
-                            danger_alpha = int(75 + 95 * abs(math.sin(prime_prog * 18.0)))
-                            arcade.draw_circle_outline(
-                                bx,
-                                by,
-                                danger_r,
-                                (COLOR_ROSE[0], COLOR_ROSE[1], COLOR_ROSE[2], danger_alpha),
-                                max(1, round(1.4 * scale)),
-                            )
-                    alpha = int(round(255 * fade))
-                    frame_idx = int((self._elapsed + b.ttl * 0.25) * spec.fps) % len(frames)
-                    tex = frames[frame_idx]
-                    dw, dh = PROJECTILE_SPRITE_DRAW_DIMS.get(
-                        sprite_key, (max(8.0, b.radius * 3.0), max(8.0, b.radius * 3.0))
-                    )
-                    if kind == "mine":
-                        rot_deg = (b.ttl * 45.0) % 360.0
-                    else:
-                        rot_deg = projectile_draw_angle_deg(b.vx, b.vy, spec.angle_offset_deg)
-                    arcade.draw_texture_rect(
-                        tex,
-                        arcade.XYWH(bx, by, dw * scale, dh * scale),
-                        angle=rot_deg,
-                        alpha=alpha,
-                        pixelated=spec.pixelated,
-                    )
-                    return
 
         def draw_elongated(half_len: float, half_w: float, core_color: tuple[int, int, int] = COLOR_WHITE) -> None:
             hl = half_len * scale
@@ -2335,9 +2267,9 @@ class VoidSquadronWindow(arcade.Window):
             else:
                 arcade.draw_circle_filled(ex, ey, e.radius * scale, COLOR_AMBER)
 
-        # Projectiles
+        # Projectiles (procedural vector silhouettes)
         for b in sim.projectiles:
-            self._draw_projectile(b, scale, primary_tier=p.primary_tier)
+            self._draw_projectile(b, scale)
 
         # Enemy destruction sprite sequences beneath bright explosion particles
         for anim in self._death_anims:
