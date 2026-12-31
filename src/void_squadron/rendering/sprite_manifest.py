@@ -476,6 +476,85 @@ ENEMY_SHIELD_SPECS: dict[tuple[str, str], SpriteStripSpec] = {
     ),
 }
 
+# Enemy weapon mount strips (18 sheets; intentionally deferred in main game, lazy-loaded in viewer).
+ENEMY_WEAPON_SPECS: dict[tuple[str, str], SpriteStripSpec] = {
+    # Kla'ed
+    ("battlecruiser", "klaed"): SpriteStripSpec(
+        "sprites/klaed/kla_ed_weapons_pngs_kla_ed_-_battlecruiser_-_weapons.png",
+        128, 128, 30, 18.0,
+    ),
+    ("dreadnought", "klaed"): SpriteStripSpec(
+        "sprites/klaed/kla_ed_weapons_pngs_kla_ed_-_dreadnought_-_weapons.png",
+        128, 128, 60, 20.0,
+    ),
+    ("fighter", "klaed"): SpriteStripSpec(
+        "sprites/klaed/kla_ed_weapons_pngs_kla_ed_-_fighter_-_weapons.png",
+        64, 64, 6, 14.0,
+    ),
+    ("frigate", "klaed"): SpriteStripSpec(
+        "sprites/klaed/kla_ed_weapons_pngs_kla_ed_-_frigate_-_weapons.png",
+        64, 64, 6, 14.0,
+    ),
+    ("scout", "klaed"): SpriteStripSpec(
+        "sprites/klaed/kla_ed_weapons_pngs_kla_ed_-_scout_-_weapons.png",
+        64, 64, 6, 14.0,
+    ),
+    ("torpedo_ship", "klaed"): SpriteStripSpec(
+        "sprites/klaed/kla_ed_weapons_pngs_kla_ed_-_torpedo_ship_-_weapons.png",
+        64, 64, 16, 16.0,
+    ),
+    # Nairan
+    ("battlecruiser", "nairan"): SpriteStripSpec(
+        "sprites/nairan/nairan_weapons_pngs_nairan_-_battlecruiser_-_weapons.png",
+        128, 128, 9, 14.0,
+    ),
+    ("dreadnought", "nairan"): SpriteStripSpec(
+        "sprites/nairan/nairan_weapons_pngs_nairan_-_dreadnought_-_weapons.png",
+        128, 128, 34, 18.0,
+    ),
+    ("fighter", "nairan"): SpriteStripSpec(
+        "sprites/nairan/nairan_weapons_pngs_nairan_-_fighter_-_weapons.png",
+        64, 64, 28, 18.0,
+    ),
+    ("frigate", "nairan"): SpriteStripSpec(
+        "sprites/nairan/nairan_weapons_pngs_nairan_-_frigate_-_weapons.png",
+        64, 64, 5, 12.0,
+    ),
+    ("scout", "nairan"): SpriteStripSpec(
+        "sprites/nairan/nairan_weapons_pngs_nairan_-_scout_-_weapons.png",
+        64, 64, 6, 14.0,
+    ),
+    ("torpedo_ship", "nairan"): SpriteStripSpec(
+        "sprites/nairan/nairan_weapons_pngs_nairan_-_torpedo_ship_-_weapons.png",
+        64, 64, 12, 16.0,
+    ),
+    # Nautolan
+    ("battlecruiser", "nautolan"): SpriteStripSpec(
+        "sprites/nautolan/nautolan_weapons_pngs_nautolan_ship_-_battlecruiser_-_weapons.png",
+        128, 128, 9, 14.0,
+    ),
+    ("dreadnought", "nautolan"): SpriteStripSpec(
+        "sprites/nautolan/nautolan_weapons_pngs_nautolan_ship_-_dreadnought_-_weapons.png",
+        128, 128, 35, 18.0,
+    ),
+    ("fighter", "nautolan"): SpriteStripSpec(
+        "sprites/nautolan/nautolan_weapons_pngs_nautolan_ship_-_fighter_-_weapons.png",
+        64, 64, 9, 14.0,
+    ),
+    ("frigate", "nautolan"): SpriteStripSpec(
+        "sprites/nautolan/nautolan_weapons_pngs_nautolan_ship_-_frigate_-_weapons.png",
+        64, 64, 9, 14.0,
+    ),
+    ("scout", "nautolan"): SpriteStripSpec(
+        "sprites/nautolan/nautolan_weapons_pngs_nautolan_ship_-_scout_-_weapons.png",
+        64, 64, 7, 14.0,
+    ),
+    ("torpedo_ship", "nautolan"): SpriteStripSpec(
+        "sprites/nautolan/nautolan_weapons_pngs_nautolan_ship_-_torpedo_ship_-_weapons.png",
+        64, 64, 16, 16.0,
+    ),
+}
+
 # Enemy projectile strips (15 sheets across 3 factions; noses oriented toward +Y).
 ENEMY_PROJECTILE_SPECS: dict[tuple[str, str], SpriteStripSpec] = {
     # Kla'ed
@@ -669,5 +748,6 @@ def all_manifest_specs() -> list[SpriteStripSpec]:
     specs.extend(ENEMY_ENGINE_SPECS.values())
     specs.extend(ENEMY_DESTRUCTION_SPECS.values())
     specs.extend(ENEMY_SHIELD_SPECS.values())
+    specs.extend(ENEMY_WEAPON_SPECS.values())
     specs.extend(ENEMY_PROJECTILE_SPECS.values())
     return specs

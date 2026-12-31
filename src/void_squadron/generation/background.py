@@ -178,6 +178,7 @@ class BackgroundDirector:
         self._streams = SeededStreams.from_seed(stage_seed)
         self.biome = biome
         self.scroll_y = 0.0
+        self.player_offset_x = 0.0
         self.transition_progress = 1.0
         self.warp_factor = 1.0
         self.current_scroll_speed = 72.0

@@ -1698,6 +1698,10 @@ class VoidSquadronWindow(arcade.Window):
             elif ev.kind == EventKind.STAGE_CLEAR:
                 if not silent:
                     self._advance_music_track(sim, show_toast=True)
+            elif ev.kind == EventKind.STAGE_ENTER:
+                if ev.value > 1:
+                    self._particles.clear()
+                    self._death_anims.clear()
             elif ev.kind == EventKind.GAME_OVER:
                 if self._replay_bundle is not None:
                     self._replay_last_hit_pos = (sim.player.x, sim.player.y)

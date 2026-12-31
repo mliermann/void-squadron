@@ -30,6 +30,7 @@ dev = [
 
 [project.scripts]
 void-squadron = "void_squadron.__main__:main"
+void-squadron-viewer = "void_squadron.tools.asset_viewer:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/void_squadron"]
