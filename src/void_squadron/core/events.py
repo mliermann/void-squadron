@@ -39,6 +39,7 @@ class GameEvent:
     y: float = 0.0
     value: int = 0
     tag: str = ""
+    faction: str = ""
 
 
 class EventQueue:

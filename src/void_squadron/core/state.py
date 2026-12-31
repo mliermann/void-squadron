@@ -1171,7 +1171,15 @@ class GameSimulation:
                 )
 
         self.events.emit(
-            GameEvent(EventKind.ENEMY_DESTROYED, self.tick, enemy.x, enemy.y, value=gained, tag=enemy.archetype_id)
+            GameEvent(
+                EventKind.ENEMY_DESTROYED,
+                self.tick,
+                enemy.x,
+                enemy.y,
+                value=gained,
+                tag=enemy.archetype_id,
+                faction=enemy.faction,
+            )
         )
         if self.recorder is not None:
             self.recorder.record_event(

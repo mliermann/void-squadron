@@ -50,6 +50,28 @@ from void_squadron.core.telemetry import (
 from void_squadron.entities import InputFrame, ProjectileEntity
 from void_squadron.generation.planet_tex import generate_terrestrial_planet_rgba
 from void_squadron.rendering import BackgroundRenderer
+from void_squadron.rendering.sprite_manifest import (
+    ENEMY_DESTRUCTION_SPECS,
+    ENEMY_ENGINE_SPECS,
+    ENEMY_PROJECTILE_SPECS,
+    LARGE_SHIP_CLASSES,
+    PICKUP_FPS,
+    PICKUP_FRAME_COUNT,
+    PICKUP_FRAME_SIZE,
+    PLAYER_ENGINE_BASE_PATHS,
+    PLAYER_ENGINE_FX_SPECS,
+    PLAYER_HULL_PATHS,
+    PLAYER_PROJECTILE_SPECS,
+    PLAYER_SHIELD_SPECS,
+    PLAYER_WEAPON_SPECS,
+    PROJECTILE_SPRITE_DRAW_DIMS,
+    SpriteStripSpec,
+    projectile_draw_angle_deg,
+    resolve_player_hull_key,
+    resolve_player_weapon_key,
+    resolve_projectile_sprite_key,
+    ship_class_for_archetype,
+)
 from void_squadron.persistence.store import (
     HighScoreEntry,
     load_high_scores,
@@ -111,12 +133,7 @@ NEXT_TRACK_BTN_Y = LOGICAL_HEIGHT - 54.0
 NEXT_TRACK_BTN_W = 88.0
 NEXT_TRACK_BTN_H = 18.0
 
-PLAYER_ENGINE_SPECS: tuple[tuple[str, str, int, int], ...] = (
-    ("base_engine", "base_engine", 3, 4),
-    ("big_pulse_engine", "big_pulse_engine", 4, 4),
-    ("burst_engine", "burst_engine", 7, 6),
-    ("supercharged_engine", "supercharged_engine", 4, 4),
-)
+MAX_DEATH_ANIMS = 40
 
 # Sci-fi pixel fonts bundled directly with Arcade 3.3 (plus crisp fallbacks)
 TITLE_FONT_CHAIN: tuple[str, ...] = (
@@ -156,6 +173,17 @@ class Particle:
     color: tuple[int, int, int]
     is_ring: bool = False
     is_implosion: bool = False
+
+
+@dataclass(slots=True)
+class DeathAnim:
+    x: float
+    y: float
+    size: float
+    frames: list[arcade.Texture]
+    age: float
+    fps: float
+    angle: float = 180.0
 
 
 def _hex_to_rgb(value: str, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
@@ -233,9 +261,25 @@ class VoidSquadronWindow(arcade.Window):
         self._mouse_firing = False
         self._mouse_target: tuple[float, float] | None = None
         self._textures: dict[str, arcade.Texture] = {}
+        self._player_hulls: dict[str, arcade.Texture] = {}
         self._player_engine_base: dict[str, arcade.Texture] = {}
         self._player_engine_fx: dict[tuple[str, str], list[arcade.Texture]] = {}
+        self._player_shields: dict[str, list[arcade.Texture]] = {}
         self._player_invuln_frames: list[arcade.Texture] = []
+        self._player_weapon_frames: dict[str, list[arcade.Texture]] = {}
+        self._projectile_frames: dict[str, tuple[SpriteStripSpec, list[arcade.Texture]]] = {}
+        self._enemy_engine_frames: dict[
+            tuple[str, str], tuple[SpriteStripSpec, list[arcade.Texture]]
+        ] = {}
+        self._enemy_destruction_frames: dict[
+            tuple[str, str], tuple[SpriteStripSpec, list[arcade.Texture]]
+        ] = {}
+        self._pickup_frames: dict[str, list[arcade.Texture]] = {}
+        self._death_anims: list[DeathAnim] = []
+        self._player_weapon_anim_time: float = -1.0
+        self._player_rocket_anim_time: float = -1.0
+        self._bomb_mount_anim_time: float = -1.0
+        self._last_player_weapon: str = "primary_laser"
         self._sfx: dict[str, list[arcade.Sound]] = {}
         self._music: dict[str, arcade.Sound] = {}
         self._proc_track_keys: list[str] = []
@@ -337,6 +381,10 @@ class VoidSquadronWindow(arcade.Window):
         self._replay_last_hit_pos = None
         self._autoplay_active = False
         self._particles.clear()
+        self._death_anims.clear()
+        self._player_weapon_anim_time = -1.0
+        self._player_rocket_anim_time = -1.0
+        self._bomb_mount_anim_time = -1.0
 
         meta = bundle.metadata
         rep_seed = int(meta.get("seed", self.sim.seed))
@@ -370,6 +418,10 @@ class VoidSquadronWindow(arcade.Window):
         self._attract_sim.start_run()
         self._attract_restart_timer = 0.0
         self._particles.clear()
+        self._death_anims.clear()
+        self._player_weapon_anim_time = -1.0
+        self._player_rocket_anim_time = -1.0
+        self._bomb_mount_anim_time = -1.0
 
     def _start_player_run(self) -> None:
         self._replay_bundle = None
@@ -379,6 +431,10 @@ class VoidSquadronWindow(arcade.Window):
         self._autoplay_active = False
         self._autoplay_restart_timer = 0.0
         self._particles.clear()
+        self._death_anims.clear()
+        self._player_weapon_anim_time = -1.0
+        self._player_rocket_anim_time = -1.0
+        self._bomb_mount_anim_time = -1.0
         self._attach_recorder("human", {"source": "graphical"})
         self.sim.start_run()
 
@@ -390,6 +446,10 @@ class VoidSquadronWindow(arcade.Window):
         self._autoplay_active = True
         self._autoplay_restart_timer = 0.0
         self._particles.clear()
+        self._death_anims.clear()
+        self._player_weapon_anim_time = -1.0
+        self._player_rocket_anim_time = -1.0
+        self._bomb_mount_anim_time = -1.0
         self._autopilot_agent.reset()
         self._attach_recorder(
             self._autopilot_policy.name,
@@ -1009,53 +1069,79 @@ class VoidSquadronWindow(arcade.Window):
             except Exception:
                 pass
 
+    def _load_sheet_frames(self, spec: SpriteStripSpec) -> list[arcade.Texture]:
+        path = ASSETS_ROOT / spec.rel_path
+        if not path.exists():
+            return []
+        try:
+            sheet = arcade.load_spritesheet(str(path))
+            frames = sheet.get_texture_grid(
+                size=(spec.frame_w, spec.frame_h),
+                columns=spec.frame_count,
+                count=spec.frame_count,
+            )
+            return list(frames) if frames else []
+        except Exception:
+            return []
+
     def _load_textures(self) -> None:
-        player_path = (
-            ASSETS_ROOT
-            / "sprites/player/main_ship_main_ship_-_bases_pngs_main_ship_-_base_-_full_health.png"
-        )
-        if player_path.exists():
-            self._textures["player"] = arcade.load_texture(str(player_path))
-        # Player engine hardware + animated idle/powering flame strips (48x48 per frame)
-        player_dir = ASSETS_ROOT / "sprites/player"
-        for eng_id, suffix, idle_count, power_count in PLAYER_ENGINE_SPECS:
-            base_name = f"main_ship_main_ship_-_engines_pngs_main_ship_-_engines_-_{suffix}.png"
-            base_path = player_dir / base_name
+        # Player hull variants (48x48); keep self._textures["player"] at full health for HUD icons.
+        for hull_key, rel in PLAYER_HULL_PATHS.items():
+            hp = ASSETS_ROOT / rel
+            if hp.exists():
+                self._player_hulls[hull_key] = arcade.load_texture(str(hp))
+        if "full_health" in self._player_hulls:
+            self._textures["player"] = self._player_hulls["full_health"]
+
+        # Player engine hardware + animated idle/powering flame strips (48x48 per frame).
+        for eng_id, rel in PLAYER_ENGINE_BASE_PATHS.items():
+            base_path = ASSETS_ROOT / rel
             if base_path.exists():
                 self._player_engine_base[eng_id] = arcade.load_texture(str(base_path))
-            for state, count in (("idle", idle_count), ("powering", power_count)):
-                fx_name = (
-                    "main_ship_main_ship_-_engine_effects_pngs_main_ship_-_engines_-_"
-                    f"{suffix}_-_{state}.png"
-                )
-                fx_path = player_dir / fx_name
-                if fx_path.exists():
-                    try:
-                        sheet = arcade.load_spritesheet(str(fx_path))
-                        frames = sheet.get_texture_grid(
-                            size=(48, 48), columns=count, count=count
-                        )
-                        if frames:
-                            self._player_engine_fx[(eng_id, state)] = list(frames)
-                    except Exception:
-                        pass
-        invuln_path = (
-            player_dir
-            / "main_ship_main_ship_-_shields_pngs_main_ship_-_shields_-_invincibility_shield.png"
-        )
-        if invuln_path.exists():
-            try:
-                sheet = arcade.load_spritesheet(str(invuln_path))
-                frames = sheet.get_texture_grid(size=(64, 64), columns=10, count=10)
-                if frames:
-                    self._player_invuln_frames = list(frames)
-            except Exception:
-                pass
+        for key, spec in PLAYER_ENGINE_FX_SPECS.items():
+            frames = self._load_sheet_frames(spec)
+            if frames:
+                self._player_engine_fx[key] = frames
+
+        # Player shield strips (64x64 per frame).
+        for shield_key, spec in PLAYER_SHIELD_SPECS.items():
+            frames = self._load_sheet_frames(spec)
+            if frames:
+                self._player_shields[shield_key] = frames
+        self._player_invuln_frames = self._player_shields.get("invincibility_shield", [])
+
+        # Player weapon mount recoil/muzzle strips (48x48 per frame).
+        for weapon_key, spec in PLAYER_WEAPON_SPECS.items():
+            frames = self._load_sheet_frames(spec)
+            if frames:
+                self._player_weapon_frames[weapon_key] = frames
+
+        # Player and enemy faction projectile strips for hybrid bullet rendering.
+        for proj_key, spec in PLAYER_PROJECTILE_SPECS.items():
+            frames = self._load_sheet_frames(spec)
+            if frames:
+                self._projectile_frames[f"player:{proj_key}"] = (spec, frames)
+        for (faction, proj_name), spec in ENEMY_PROJECTILE_SPECS.items():
+            frames = self._load_sheet_frames(spec)
+            if frames:
+                self._projectile_frames[f"enemy:{faction}:{proj_name}"] = (spec, frames)
+
+        # Enemy base hulls (all factions).
         for enemy in self.sim.content.enemies.values():
             for faction, rel in enemy.faction_sprites.items():
                 fp = ASSETS_ROOT / rel
                 if fp.exists():
                     self._textures[f"{enemy.id}:{faction}"] = arcade.load_texture(str(fp))
+
+        # Enemy engine exhaust and destruction strips deduplicated by (ship_class, faction).
+        for key, spec in ENEMY_ENGINE_SPECS.items():
+            frames = self._load_sheet_frames(spec)
+            if frames:
+                self._enemy_engine_frames[key] = (spec, frames)
+        for key, spec in ENEMY_DESTRUCTION_SPECS.items():
+            frames = self._load_sheet_frames(spec)
+            if frames:
+                self._enemy_destruction_frames[key] = (spec, frames)
 
         # Environment props: asteroid sprite + procedural 3D terrestrial planet textures
         asteroid_path = ASSETS_ROOT / "sprites/environment/asteroids_pngs_asteroid_01_-_base.png"
@@ -1076,15 +1162,21 @@ class VoidSquadronWindow(arcade.Window):
         except Exception:
             pass
 
-        # Pickup icons (32x32 frame 0 from horizontal sprite strips)
+        # Pickup icons (15-frame animated strips; frame 0 kept in self._textures for HUD).
         for pid, spec in self.sim.content.pickups.items():
             pp = ASSETS_ROOT / spec.sprite
             if pp.exists():
                 try:
                     sheet = arcade.load_spritesheet(str(pp))
-                    frames = sheet.get_texture_grid(size=(32, 32), columns=1, count=1)
+                    frames = sheet.get_texture_grid(
+                        size=PICKUP_FRAME_SIZE,
+                        columns=PICKUP_FRAME_COUNT,
+                        count=PICKUP_FRAME_COUNT,
+                    )
                     if frames:
-                        self._textures[f"pickup:{pid}"] = frames[0]
+                        frame_list = list(frames)
+                        self._pickup_frames[pid] = frame_list
+                        self._textures[f"pickup:{pid}"] = frame_list[0]
                 except Exception:
                     pass
         self.bg_renderer.set_textures(self._textures)
@@ -1158,6 +1250,10 @@ class VoidSquadronWindow(arcade.Window):
                 self._replay_hit_banner = None
                 self._replay_last_hit_pos = None
                 self._particles.clear()
+                self._death_anims.clear()
+                self._player_weapon_anim_time = -1.0
+                self._player_rocket_anim_time = -1.0
+                self._bomb_mount_anim_time = -1.0
                 self.sim.start_run()
             elif symbol == arcade.key.ESCAPE:
                 self._return_to_title()
@@ -1429,6 +1525,53 @@ class VoidSquadronWindow(arcade.Window):
             kept.append(pt)
         self._particles = kept
 
+    def _spawn_death_anim(self, x: float, y: float, archetype_id: str, faction: str) -> None:
+        cls = ship_class_for_archetype(archetype_id)
+        if cls is None:
+            return
+        entry = self._enemy_destruction_frames.get((cls, faction))
+        if entry is None:
+            return
+        spec, frames = entry
+        if not frames:
+            return
+        if archetype_id == "swarm_drone":
+            size = 40.0
+        elif cls in LARGE_SHIP_CLASSES:
+            size = 128.0
+        else:
+            size = 64.0
+        if len(self._death_anims) >= MAX_DEATH_ANIMS:
+            self._death_anims.pop(0)
+        self._death_anims.append(
+            DeathAnim(x=x, y=y, size=size, frames=frames, age=0.0, fps=spec.fps, angle=180.0)
+        )
+
+    def _update_render_anims(self, dt: float) -> None:
+        if self._death_anims:
+            kept: list[DeathAnim] = []
+            for anim in self._death_anims:
+                anim.age += dt
+                if anim.age * anim.fps < len(anim.frames):
+                    kept.append(anim)
+            self._death_anims = kept
+
+        if self._player_weapon_anim_time >= 0.0:
+            self._player_weapon_anim_time += dt
+            spec = PLAYER_WEAPON_SPECS[resolve_player_weapon_key(self._last_player_weapon)]
+            if self._player_weapon_anim_time * spec.fps >= spec.frame_count:
+                self._player_weapon_anim_time = -1.0
+        if self._player_rocket_anim_time >= 0.0:
+            self._player_rocket_anim_time += dt
+            rspec = PLAYER_WEAPON_SPECS["rockets"]
+            if self._player_rocket_anim_time * rspec.fps >= rspec.frame_count:
+                self._player_rocket_anim_time = -1.0
+        if self._bomb_mount_anim_time >= 0.0:
+            self._bomb_mount_anim_time += dt
+            bspec = PLAYER_WEAPON_SPECS["big_space_gun"]
+            if self._bomb_mount_anim_time * bspec.fps >= bspec.frame_count:
+                self._bomb_mount_anim_time = -1.0
+
     def on_update(self, delta_time: float) -> None:
         clamped_dt = min(delta_time, FIXED_DT * MAX_CATCHUP_STEPS)
         self._elapsed += clamped_dt
@@ -1445,6 +1588,7 @@ class VoidSquadronWindow(arcade.Window):
                     self._accumulator -= FIXED_DT
                     steps += 1
             self._update_particles(clamped_dt)
+            self._update_render_anims(clamped_dt)
             self._frame_count += 1
             if self.smoke_frames and self._frame_count >= self.smoke_frames:
                 self.close()
@@ -1486,6 +1630,7 @@ class VoidSquadronWindow(arcade.Window):
                 self._finalize_recorder("game_over")
 
         self._update_particles(clamped_dt)
+        self._update_render_anims(clamped_dt)
         if self._toast_timer > 0.0:
             self._toast_timer = max(0.0, self._toast_timer - clamped_dt)
         self._sync_music(self._active_sim())
@@ -1499,9 +1644,15 @@ class VoidSquadronWindow(arcade.Window):
         shield_palette = (COLOR_WHITE, COLOR_EMERALD, COLOR_CYAN)
 
         for ev in sim.events.drain():
-            if ev.kind == EventKind.ENEMY_HIT:
+            if ev.kind == EventKind.PLAYER_SHOT:
+                self._last_player_weapon = ev.tag or sim.player.primary_weapon
+                self._player_weapon_anim_time = 0.0
+                if sim.player.missile_tier > 0 and self._player_rocket_anim_time < 0.0:
+                    self._player_rocket_anim_time = 0.0
+            elif ev.kind == EventKind.ENEMY_HIT:
                 self._spawn_explosion(ev.x, ev.y, count=4, speed_max=110.0, palette=(COLOR_WHITE, COLOR_AMBER), life_max=0.22)
             elif ev.kind == EventKind.ENEMY_DESTROYED:
+                self._spawn_death_anim(ev.x, ev.y, ev.tag, ev.faction)
                 if ev.tag == "stage_boss":
                     self._spawn_explosion(ev.x, ev.y, count=64, speed_max=280.0, palette=fire_palette, ring_radius=92.0, life_max=0.95)
                 elif ev.tag == "mini_boss":
@@ -1530,6 +1681,7 @@ class VoidSquadronWindow(arcade.Window):
             elif ev.kind == EventKind.SHIELD_HIT:
                 self._spawn_explosion(ev.x, ev.y, count=16, speed_max=150.0, palette=shield_palette, ring_radius=32.0, life_max=0.35)
             elif ev.kind == EventKind.BOMB_USED:
+                self._bomb_mount_anim_time = 0.0
                 self._spawn_explosion(ev.x, ev.y, count=48, speed_max=320.0, palette=(COLOR_WHITE, COLOR_CYAN, COLOR_AMBER), ring_radius=190.0, life_max=0.65)
             elif ev.kind == EventKind.MINE_IMPLODED:
                 self._spawn_implosion(ev.x, ev.y, radius=max(8.0, float(ev.value)))
@@ -1790,14 +1942,66 @@ class VoidSquadronWindow(arcade.Window):
             self._draw_high_scores_panel(scale)
         self._banner_hint.draw()
 
-    def _draw_projectile(self, b: ProjectileEntity, scale: float) -> None:
-        """Render diverse rotated bullet silhouettes proportioned to the 48x48 player ship."""
+    def _draw_projectile(
+        self, b: ProjectileEntity, scale: float, primary_tier: int = 1
+    ) -> None:
+        """Render projectiles using hybrid sprite strips with high-contrast vector fallback."""
         bx, by, _ = self._to_screen(b.x, b.y)
         col = _hex_to_rgb(b.color, COLOR_CYAN if b.from_player else COLOR_ROSE)
         angle = math.atan2(b.vy, b.vx)
         ca, sa = math.cos(angle), math.sin(angle)
         nx, ny = -sa, ca
         kind = b.kind
+
+        if not self.settings.high_contrast_bullets:
+            sprite_key = resolve_projectile_sprite_key(
+                kind=kind,
+                from_player=b.from_player,
+                source_faction=b.source_faction,
+                source_archetype=b.source_archetype,
+                primary_tier=primary_tier,
+            )
+            if sprite_key is not None:
+                entry = self._projectile_frames.get(sprite_key)
+                if entry is not None:
+                    spec, frames = entry
+                    fade = 1.0
+                    if kind == "mine":
+                        if b.mine_state == "fading":
+                            fade = max(
+                                0.0, min(1.0, b.mine_timer / max(0.05, MINE_FADE_SECONDS))
+                            )
+                        elif b.mine_state == "priming":
+                            prime_prog = 1.0 - max(
+                                0.0, min(1.0, b.mine_timer / max(0.05, MINE_PRIME_SECONDS))
+                            )
+                            danger_r = MINE_BLAST_RADIUS * scale
+                            danger_alpha = int(75 + 95 * abs(math.sin(prime_prog * 18.0)))
+                            arcade.draw_circle_outline(
+                                bx,
+                                by,
+                                danger_r,
+                                (COLOR_ROSE[0], COLOR_ROSE[1], COLOR_ROSE[2], danger_alpha),
+                                max(1, round(1.4 * scale)),
+                            )
+                    alpha = int(round(255 * fade))
+                    frame_idx = int((self._elapsed + b.ttl * 0.25) * spec.fps) % len(frames)
+                    tex = frames[frame_idx]
+                    dw, dh = PROJECTILE_SPRITE_DRAW_DIMS.get(
+                        sprite_key, (max(8.0, b.radius * 3.0), max(8.0, b.radius * 3.0))
+                    )
+                    if kind == "mine":
+                        rot_deg = (b.ttl * 45.0) % 360.0
+                    else:
+                        rot_deg = projectile_draw_angle_deg(b.vx, b.vy, spec.angle_offset_deg)
+                    arcade.draw_texture_rect(
+                        tex,
+                        arcade.XYWH(bx, by, dw * scale, dh * scale),
+                        angle=rot_deg,
+                        alpha=alpha,
+                        pixelated=spec.pixelated,
+                    )
+                    return
 
         def draw_elongated(half_len: float, half_w: float, core_color: tuple[int, int, int] = COLOR_WHITE) -> None:
             hl = half_len * scale
@@ -1897,10 +2101,15 @@ class VoidSquadronWindow(arcade.Window):
     def _draw_world(self, sim: GameSimulation, scale: float, ox: float, oy: float, pw: float, ph: float) -> None:
         self.bg_renderer.draw(sim, scale, ox, oy, pw, ph, self._elapsed, self._to_screen)
 
-        # Pickups (20x20 logical -> 40x40 at 2x, proportional to 48x48 player ship)
-        for item in sim.pickups:
+        # Pickups (15-frame animated strips at 20x20 logical -> 40x40 at 2x)
+        for idx, item in enumerate(sim.pickups):
             ix, iy, _ = self._to_screen(item.x, item.y)
-            ptex = self._textures.get(f"pickup:{item.pickup_id}")
+            pframes = self._pickup_frames.get(item.pickup_id)
+            if pframes:
+                phase = self._elapsed * PICKUP_FPS + item.x * 0.05 + idx * 1.3
+                ptex = pframes[int(phase) % len(pframes)]
+            else:
+                ptex = self._textures.get(f"pickup:{item.pickup_id}")
             arcade.draw_circle_outline(ix, iy, 12.5 * scale, (56, 189, 248, 125), max(1, round(scale)))
             if ptex:
                 arcade.draw_texture_rect(ptex, arcade.XYWH(ix, iy, 20 * scale, 20 * scale), pixelated=True)
@@ -1908,11 +2117,12 @@ class VoidSquadronWindow(arcade.Window):
                 arcade.draw_circle_filled(ix, iy, 7 * scale, COLOR_AMBER)
                 arcade.draw_circle_outline(ix, iy, 9.5 * scale, COLOR_WHITE, max(1, round(scale)))
 
-        # Player ship + animated engine hardware/thrust, death fade, and invulnerability FX
+        # Player ship + animated engine hardware/thrust, weapon mounts, damaged hulls, and shields
         p = sim.player
         px, py, _ = self._to_screen(p.x, p.y)
-        tex = self._textures.get("player")
+        base_tex = self._textures.get("player")
         if p.respawn_timer > 0.0:
+            tex = self._player_hulls.get("very_damaged") or base_tex
             fade_elapsed = max(0.0, p.death_pause_duration - p.respawn_timer)
             fade_ratio = max(0.0, 1.0 - fade_elapsed / max(0.05, PLAYER_DEATH_FADE_SECONDS))
             fade_alpha = int(round(fade_ratio * 255))
@@ -1931,6 +2141,8 @@ class VoidSquadronWindow(arcade.Window):
                         (COLOR_CYAN[0], COLOR_CYAN[1], COLOR_CYAN[2], fade_alpha),
                     )
         elif p.alive:
+            hull_key = resolve_player_hull_key(p.lives)
+            tex = self._player_hulls.get(hull_key) or base_tex
             blink_hz = 16.0 if 0.0 < p.invuln_timer < 0.7 else 10.0
             is_invuln = p.invuln_timer > 0.0
             ship_alpha = (
@@ -1941,15 +2153,19 @@ class VoidSquadronWindow(arcade.Window):
             if is_warping:
                 eng_id = "supercharged_engine"
                 eng_state = "powering"
-                anim_fps = 18.0
             elif p.speed_timer > 0.0:
                 eng_id = "burst_engine"
                 eng_state = "powering" if is_moving else "idle"
-                anim_fps = 14.0 if is_moving else 9.0
+            elif sim.stage_index >= 2:
+                eng_id = "big_pulse_engine"
+                eng_state = "powering" if is_moving else "idle"
             else:
                 eng_id = "base_engine"
                 eng_state = "powering" if is_moving else "idle"
-                anim_fps = 13.0 if is_moving else 7.5
+            fx_spec = PLAYER_ENGINE_FX_SPECS.get((eng_id, eng_state)) or PLAYER_ENGINE_FX_SPECS[
+                ("base_engine", eng_state)
+            ]
+            anim_fps = fx_spec.fps
             eng_base = self._player_engine_base.get(eng_id) or self._player_engine_base.get(
                 "base_engine"
             )
@@ -1971,6 +2187,41 @@ class VoidSquadronWindow(arcade.Window):
                     alpha=ship_alpha,
                     pixelated=True,
                 )
+            # Wingtip weapon mount strips rendered cleanly beneath the hull wings
+            weapon_key = resolve_player_weapon_key(p.primary_weapon)
+            w_frames = self._player_weapon_frames.get(weapon_key)
+            if w_frames:
+                if self._player_weapon_anim_time >= 0.0:
+                    w_spec = PLAYER_WEAPON_SPECS[weapon_key]
+                    w_idx = min(
+                        len(w_frames) - 1,
+                        int(self._player_weapon_anim_time * w_spec.fps),
+                    )
+                else:
+                    w_idx = 0
+                arcade.draw_texture_rect(
+                    w_frames[w_idx],
+                    arcade.XYWH(px, py, 48 * scale, 48 * scale),
+                    alpha=ship_alpha,
+                    pixelated=True,
+                )
+            if p.missile_tier > 0:
+                r_frames = self._player_weapon_frames.get("rockets")
+                if r_frames:
+                    if self._player_rocket_anim_time >= 0.0:
+                        r_spec = PLAYER_WEAPON_SPECS["rockets"]
+                        r_idx = min(
+                            len(r_frames) - 1,
+                            int(self._player_rocket_anim_time * r_spec.fps),
+                        )
+                    else:
+                        r_idx = 0
+                    arcade.draw_texture_rect(
+                        r_frames[r_idx],
+                        arcade.XYWH(px, py, 48 * scale, 48 * scale),
+                        alpha=ship_alpha,
+                        pixelated=True,
+                    )
             if tex:
                 arcade.draw_texture_rect(
                     tex,
@@ -1984,11 +2235,26 @@ class VoidSquadronWindow(arcade.Window):
                     px + 14 * scale, py - 14 * scale,
                     (COLOR_CYAN[0], COLOR_CYAN[1], COLOR_CYAN[2], ship_alpha),
                 )
+            if self._bomb_mount_anim_time >= 0.0:
+                b_frames = self._player_weapon_frames.get("big_space_gun")
+                if b_frames:
+                    b_spec = PLAYER_WEAPON_SPECS["big_space_gun"]
+                    b_idx = min(
+                        len(b_frames) - 1,
+                        int(self._bomb_mount_anim_time * b_spec.fps),
+                    )
+                    arcade.draw_texture_rect(
+                        b_frames[b_idx],
+                        arcade.XYWH(px, py, 48 * scale, 48 * scale),
+                        alpha=235,
+                        pixelated=True,
+                    )
             if is_invuln:
-                if self._player_invuln_frames:
-                    inv_tex = self._player_invuln_frames[
-                        int(self._elapsed * 14.0) % len(self._player_invuln_frames)
-                    ]
+                inv_frames = self._player_shields.get("invincibility_shield") or (
+                    self._player_invuln_frames
+                )
+                if inv_frames:
+                    inv_tex = inv_frames[int(self._elapsed * 14.0) % len(inv_frames)]
                     arcade.draw_texture_rect(
                         inv_tex,
                         arcade.XYWH(px, py, 64 * scale, 64 * scale),
@@ -2004,11 +2270,34 @@ class VoidSquadronWindow(arcade.Window):
                         max(2, round(1.8 * scale)),
                     )
             if p.shield_timer > 0.0:
-                arcade.draw_circle_outline(
-                    px, py, 28 * scale, COLOR_EMERALD, max(2, round(1.5 * scale))
-                )
+                round_frames = self._player_shields.get("round_shield")
+                if round_frames:
+                    r_spec = PLAYER_SHIELD_SPECS["round_shield"]
+                    r_tex = round_frames[int(self._elapsed * r_spec.fps) % len(round_frames)]
+                    arcade.draw_texture_rect(
+                        r_tex,
+                        arcade.XYWH(px, py, 64 * scale, 64 * scale),
+                        alpha=220,
+                        pixelated=True,
+                    )
+                else:
+                    arcade.draw_circle_outline(
+                        px, py, 28 * scale, COLOR_EMERALD, max(2, round(1.5 * scale))
+                    )
+            if p.roll_timer > 0.0:
+                roll_frames = self._player_shields.get(
+                    "front_and_side_shield"
+                ) or self._player_shields.get("front_shield")
+                if roll_frames:
+                    rf_tex = roll_frames[int(self._elapsed * 18.0) % len(roll_frames)]
+                    arcade.draw_texture_rect(
+                        rf_tex,
+                        arcade.XYWH(px, py, 64 * scale, 64 * scale),
+                        alpha=200,
+                        pixelated=True,
+                    )
 
-        # Enemies (rotated 180 deg so all factions face downward toward the player)
+        # Enemies (engine exhaust drawn behind hull, rotated 180 deg to face downward)
         for e in sim.enemies:
             ex, ey, _ = self._to_screen(e.x, e.y)
             if e.telegraph_timer > 0.0:
@@ -2025,13 +2314,41 @@ class VoidSquadronWindow(arcade.Window):
                 else:
                     w = float(etex.width) * scale
                     h = float(etex.height) * scale
-                arcade.draw_texture_rect(etex, arcade.XYWH(ex, ey, w, h), angle=180.0, pixelated=True)
+                e_cls = ship_class_for_archetype(e.archetype_id)
+                if e_cls is not None:
+                    eng_entry = self._enemy_engine_frames.get((e_cls, e.faction))
+                    if eng_entry is not None:
+                        eng_spec, eng_frames = eng_entry
+                        if eng_frames:
+                            idx = int(
+                                (self._elapsed * eng_spec.fps + e.entity_id * 0.37)
+                            ) % len(eng_frames)
+                            arcade.draw_texture_rect(
+                                eng_frames[idx],
+                                arcade.XYWH(ex, ey, w, h),
+                                angle=180.0,
+                                pixelated=True,
+                            )
+                arcade.draw_texture_rect(
+                    etex, arcade.XYWH(ex, ey, w, h), angle=180.0, pixelated=True
+                )
             else:
                 arcade.draw_circle_filled(ex, ey, e.radius * scale, COLOR_AMBER)
 
         # Projectiles
         for b in sim.projectiles:
-            self._draw_projectile(b, scale)
+            self._draw_projectile(b, scale, primary_tier=p.primary_tier)
+
+        # Enemy destruction sprite sequences beneath bright explosion particles
+        for anim in self._death_anims:
+            idx = min(len(anim.frames) - 1, int(anim.age * anim.fps))
+            ax, ay, _ = self._to_screen(anim.x, anim.y)
+            arcade.draw_texture_rect(
+                anim.frames[idx],
+                arcade.XYWH(ax, ay, anim.size * scale, anim.size * scale),
+                angle=anim.angle,
+                pixelated=True,
+            )
 
         # Explosion & implosion particles and shockwave rings
         for pt in self._particles:

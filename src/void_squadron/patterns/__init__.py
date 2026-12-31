@@ -135,6 +135,7 @@ def build_enemy_projectiles(
             source_pattern=pat,
             source_phase=enemy.phase,
             spawn_tick=tick,
+            source_faction=enemy.faction,
         )
 
     if pat == "aimed_single":
