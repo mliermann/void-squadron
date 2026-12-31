@@ -36,6 +36,8 @@ class PlayerState:
     missile_cooldown: float = 0.0
     hit_this_stage: bool = False
     alive: bool = True
+    respawn_timer: float = 0.0
+    death_pause_duration: float = 0.0
 
 
 @dataclass(slots=True)

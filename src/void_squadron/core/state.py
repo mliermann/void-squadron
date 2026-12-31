@@ -28,6 +28,7 @@ from void_squadron.core.constants import (
     MINE_OUTCOME_IMPLODE_PROB,
     MINE_PRIME_SECONDS,
     PLAYER_BASE_SPEED,
+    PLAYER_DEATH_PAUSE_SECONDS,
     PLAYER_FOCUS_MULTIPLIER,
     PLAYER_HITBOX_RADIUS,
     PLAYER_INVULN_SECONDS,
@@ -386,6 +387,8 @@ class GameSimulation:
 
     def step(self, inp: InputFrame, dt: float = FIXED_DT) -> None:
         if self.phase in (GamePhase.PAUSED, GamePhase.TITLE, GamePhase.GAME_OVER):
+            if self.phase == GamePhase.GAME_OVER and self.player.respawn_timer > 0.0:
+                self.player.respawn_timer = max(0.0, self.player.respawn_timer - dt)
             self.background.update(dt * 0.45)
             return
 
@@ -400,10 +403,31 @@ class GameSimulation:
                 warp_prog = min(1.0, (elapsed_clear - STAGE_CLEAR_COLLECT_SECONDS) / warp_span)
                 warp_factor = 1.0 + (warp_prog**1.6) * 7.0
 
-        self.background.update(dt, player_x=self.player.x, warp_factor=warp_factor)
+        bg_dt = dt * 0.35 if self.player.respawn_timer > 0.0 else dt
+        self.background.update(bg_dt, player_x=self.player.x, warp_factor=warp_factor)
 
         if self.recorder is not None:
             self.recorder.record_input(inp)
+
+        # Brief arcade pause after losing a life while explosion plays and ship fades out
+        if self.player.respawn_timer > 0.0:
+            self.player.respawn_timer = max(0.0, self.player.respawn_timer - dt)
+            if self.player.respawn_timer <= 0.0:
+                p = self.player
+                p.alive = True
+                p.x = LOGICAL_WIDTH * 0.5
+                p.y = 96.0
+                p.vx = 0.0
+                p.vy = 0.0
+                p.invuln_timer = RESPAWN_INVULN_SECONDS
+                p.death_pause_duration = 0.0
+                self.projectiles = [
+                    b
+                    for b in self.projectiles
+                    if b.from_player or distance(b.x, b.y, p.x, p.y) > 95.0
+                ]
+                self.events.emit(GameEvent(EventKind.PLAYER_RESPAWN, self.tick, p.x, p.y))
+            return
 
         if self.phase == GamePhase.STAGE_CLEAR:
             self.stage_clear_timer -= dt
@@ -969,7 +993,7 @@ class GameSimulation:
                             break
             elif b.is_mine and b.mine_state == "fading":
                 pass  # Disarmed mines fading out of existence are inert
-            else:
+            elif p.alive and p.respawn_timer <= 0.0:
                 if swept_circle_hit(
                     b.prev_x, b.prev_y, b.x, b.y, b.radius, p.x, p.y, PLAYER_HITBOX_RADIUS
                 ):
@@ -1003,16 +1027,17 @@ class GameSimulation:
                 surviving_bullets.append(b)
         self.projectiles = surviving_bullets
 
-        for e in list(self.enemies):
-            if distance(e.x, e.y, p.x, p.y) <= e.radius * 0.72 + PLAYER_HITBOX_RADIUS:
-                self._handle_player_hit(
-                    cause="collision",
-                    source_archetype=e.archetype_id,
-                    source_pattern=e.movement,
-                    source_phase=e.phase,
-                    bullet_kind="",
-                    bullet_age=max(0, self.tick - e.spawn_tick),
-                )
+        if p.alive and p.respawn_timer <= 0.0:
+            for e in list(self.enemies):
+                if distance(e.x, e.y, p.x, p.y) <= e.radius * 0.72 + PLAYER_HITBOX_RADIUS:
+                    self._handle_player_hit(
+                        cause="collision",
+                        source_archetype=e.archetype_id,
+                        source_pattern=e.movement,
+                        source_phase=e.phase,
+                        bullet_kind="",
+                        bullet_age=max(0, self.tick - e.spawn_tick),
+                    )
 
         self._check_asteroid_glances()
 
@@ -1267,6 +1292,10 @@ class GameSimulation:
             )
         if p.lives <= 0:
             p.alive = False
+            p.vx = 0.0
+            p.vy = 0.0
+            p.respawn_timer = PLAYER_DEATH_PAUSE_SECONDS
+            p.death_pause_duration = PLAYER_DEATH_PAUSE_SECONDS
             self.phase = GamePhase.GAME_OVER
             self.events.emit(GameEvent(EventKind.GAME_OVER, self.tick, value=self.score))
             if self.recorder is not None:
@@ -1293,13 +1322,11 @@ class GameSimulation:
                     content_hash=self.content.content_hash,
                 )
         else:
-            p.invuln_timer = RESPAWN_INVULN_SECONDS
-            p.x = LOGICAL_WIDTH * 0.5
-            p.y = 96.0
-            # Clear nearby enemy bullets on respawn to guarantee fair recovery
-            self.projectiles = [
-                b for b in self.projectiles if b.from_player or distance(b.x, b.y, p.x, p.y) > 95.0
-            ]
+            p.alive = False
+            p.vx = 0.0
+            p.vy = 0.0
+            p.respawn_timer = PLAYER_DEATH_PAUSE_SECONDS
+            p.death_pause_duration = PLAYER_DEATH_PAUSE_SECONDS
 
     def _update_pickups(self, dt: float) -> None:
         p = self.player
@@ -1310,7 +1337,11 @@ class GameSimulation:
             item.y += item.vy * dt * move_scale
             if not in_clear:
                 item.ttl -= dt
-            if distance(item.x, item.y, p.x, p.y) <= PLAYER_PICKUP_RADIUS + item.radius:
+            if (
+                p.alive
+                and p.respawn_timer <= 0.0
+                and distance(item.x, item.y, p.x, p.y) <= PLAYER_PICKUP_RADIUS + item.radius
+            ):
                 self._apply_pickup(item.pickup_id)
                 continue
             if item.ttl > 0.0 and item.y > -24.0:

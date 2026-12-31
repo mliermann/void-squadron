@@ -11,13 +11,27 @@ from pathlib import Path
 from platformdirs import user_data_dir
 
 APP_NAME = "void-squadron"
-SAVE_VERSION = 1
+SAVE_VERSION = 2
+DEFAULT_MASTER_VOLUME = 0.75
+DEFAULT_MUSIC_VOLUME = 0.61  # ~10% louder than the original 0.55 default
+DEFAULT_SFX_VOLUME = 0.80
 
 
 def default_data_dir() -> Path:
-    path = Path(user_data_dir(APP_NAME, appauthor=False))
+    override = os.environ.get("VOID_SQUADRON_DATA_DIR", "").strip()
+    path = Path(override).expanduser() if override else Path(user_data_dir(APP_NAME, appauthor=False))
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def settings_file_path(data_dir: Path | None = None) -> Path:
+    """Return the plain-file JSON path used to store UI and audio settings."""
+    return (data_dir or default_data_dir()) / "settings.json"
+
+
+def high_scores_file_path(data_dir: Path | None = None) -> Path:
+    """Return the plain-file JSON path used to store historic high scores."""
+    return (data_dir or default_data_dir()) / "high_scores.json"
 
 
 def _atomic_write_json(path: Path, data: dict[str, object]) -> None:
@@ -29,12 +43,26 @@ def _atomic_write_json(path: Path, data: dict[str, object]) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fp:
             json.dump(data, fp, indent=2, sort_keys=True)
+            fp.write("\n")
             fp.flush()
             os.fsync(fp.fileno())
         os.replace(tmp_name, path)
     finally:
         if os.path.exists(tmp_name):
             os.unlink(tmp_name)
+
+
+def _read_json_with_backup(path: Path) -> dict[str, object] | None:
+    for candidate in (path, path.with_suffix(path.suffix + ".bak")):
+        if not candidate.exists():
+            continue
+        try:
+            raw = json.loads(candidate.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                return raw
+        except (OSError, ValueError, TypeError):
+            continue
+    return None
 
 
 @dataclass(slots=True)
@@ -47,11 +75,20 @@ class GameSettings:
     reduced_flashes: bool = False
     high_contrast_bullets: bool = False
     pause_on_focus_loss: bool = True
-    master_volume: float = 0.75
-    music_volume: float = 0.55
-    sfx_volume: float = 0.80
+    master_volume: float = DEFAULT_MASTER_VOLUME
+    music_volume: float = DEFAULT_MUSIC_VOLUME
+    sfx_volume: float = DEFAULT_SFX_VOLUME
     muted: bool = False
     use_external_music: bool = False
+
+
+def reset_audio_defaults(settings: GameSettings) -> GameSettings:
+    """Restore default master, BGM, and FX audio levels in place and return settings."""
+    settings.master_volume = DEFAULT_MASTER_VOLUME
+    settings.music_volume = DEFAULT_MUSIC_VOLUME
+    settings.sfx_volume = DEFAULT_SFX_VOLUME
+    settings.muted = False
+    return settings
 
 
 @dataclass(slots=True)
@@ -61,6 +98,7 @@ class HighScoreEntry:
     stage: int
     seed: int
     difficulty: str
+    recorded_at: str = ""
 
 
 @dataclass(slots=True)
@@ -73,7 +111,9 @@ class HighScoreBoard:
         self.entries.sort(key=lambda e: e.score, reverse=True)
         self.entries = self.entries[:limit]
 
-    def top_for_difficulty(self, difficulty: str | None = None, limit: int = 10) -> list[HighScoreEntry]:
+    def top_for_difficulty(
+        self, difficulty: str | None = None, limit: int = 10
+    ) -> list[HighScoreEntry]:
         if not difficulty:
             return self.entries[:limit]
         filtered = [e for e in self.entries if e.difficulty == difficulty]
@@ -91,19 +131,22 @@ class ReplayMetadata:
 
 
 def save_settings(settings: GameSettings, data_dir: Path | None = None) -> Path:
-    path = (data_dir or default_data_dir()) / "settings.json"
+    settings.version = SAVE_VERSION
+    path = settings_file_path(data_dir)
     _atomic_write_json(path, asdict(settings))
     return path
 
 
 def load_settings(data_dir: Path | None = None) -> GameSettings:
-    path = (data_dir or default_data_dir()) / "settings.json"
-    if not path.exists():
+    path = settings_file_path(data_dir)
+    raw = _read_json_with_backup(path)
+    if raw is None:
         return GameSettings()
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(raw, dict):
-            return GameSettings()
+        raw_version = int(raw.get("version", 1))
+        music_vol = float(raw.get("music_volume", DEFAULT_MUSIC_VOLUME))
+        if raw_version < 2 and "music_volume" in raw:
+            music_vol = min(1.0, round(music_vol * 1.10, 2))
         return GameSettings(
             version=SAVE_VERSION,
             difficulty=str(raw.get("difficulty", "arcade")),
@@ -113,18 +156,19 @@ def load_settings(data_dir: Path | None = None) -> GameSettings:
             reduced_flashes=bool(raw.get("reduced_flashes", False)),
             high_contrast_bullets=bool(raw.get("high_contrast_bullets", False)),
             pause_on_focus_loss=bool(raw.get("pause_on_focus_loss", True)),
-            master_volume=max(0.0, min(1.0, float(raw.get("master_volume", 0.75)))),
-            music_volume=max(0.0, min(1.0, float(raw.get("music_volume", 0.55)))),
-            sfx_volume=max(0.0, min(1.0, float(raw.get("sfx_volume", 0.80)))),
+            master_volume=max(0.0, min(1.0, float(raw.get("master_volume", DEFAULT_MASTER_VOLUME)))),
+            music_volume=max(0.0, min(1.0, music_vol)),
+            sfx_volume=max(0.0, min(1.0, float(raw.get("sfx_volume", DEFAULT_SFX_VOLUME)))),
             muted=bool(raw.get("muted", False)),
             use_external_music=bool(raw.get("use_external_music", False)),
         )
-    except (OSError, ValueError, TypeError):
+    except (ValueError, TypeError):
         return GameSettings()
 
 
 def save_high_scores(board: HighScoreBoard, data_dir: Path | None = None) -> Path:
-    path = (data_dir or default_data_dir()) / "high_scores.json"
+    board.version = SAVE_VERSION
+    path = high_scores_file_path(data_dir)
     _atomic_write_json(
         path,
         {
@@ -136,11 +180,14 @@ def save_high_scores(board: HighScoreBoard, data_dir: Path | None = None) -> Pat
 
 
 def load_high_scores(data_dir: Path | None = None) -> HighScoreBoard:
-    path = (data_dir or default_data_dir()) / "high_scores.json"
-    if not path.exists():
+    path = high_scores_file_path(data_dir)
+    raw = _read_json_with_backup(path)
+    if raw is None:
         return HighScoreBoard()
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        rows = raw.get("entries", [])
+        if not isinstance(rows, list):
+            return HighScoreBoard()
         entries = [
             HighScoreEntry(
                 initials=str(row.get("initials", "ACE"))[:3].upper(),
@@ -148,12 +195,14 @@ def load_high_scores(data_dir: Path | None = None) -> HighScoreBoard:
                 stage=max(1, int(row.get("stage", 1))),
                 seed=int(row.get("seed", 0)),
                 difficulty=str(row.get("difficulty", "arcade")),
+                recorded_at=str(row.get("recorded_at", "")),
             )
-            for row in raw.get("entries", [])
+            for row in rows
+            if isinstance(row, dict)
         ]
         board = HighScoreBoard(version=SAVE_VERSION, entries=entries)
         board.entries.sort(key=lambda e: e.score, reverse=True)
         board.entries = board.entries[:30]
         return board
-    except (OSError, ValueError, TypeError):
+    except (ValueError, TypeError):
         return HighScoreBoard()

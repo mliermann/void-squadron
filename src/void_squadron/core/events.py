@@ -13,6 +13,7 @@ class EventKind(str, Enum):
     ENEMY_HIT = "enemy_hit"
     ENEMY_DESTROYED = "enemy_destroyed"
     PLAYER_HIT = "player_hit"
+    PLAYER_RESPAWN = "player_respawn"
     PLAYER_ROLL = "player_roll"
     SHIELD_HIT = "shield_hit"
     BOMB_USED = "bomb_used"
