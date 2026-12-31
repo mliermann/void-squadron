@@ -361,6 +361,7 @@ class GameSimulation:
             difficulty=self.difficulty.value,
         )
         self._spawn_cursor = 0
+        self.pickups.clear()
         self.background.reset_for_stage(self.schedule.biome, stage_index, self.seed)
         self.events.emit(
             GameEvent(EventKind.STAGE_ENTER, self.tick, tag=self.schedule.biome.id, value=stage_index)

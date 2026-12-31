@@ -105,6 +105,19 @@ def _compute_raw_decision(
     noise_strength: float = 0.0,
 ) -> tuple[InputFrame, str]:
     """Compute an instantaneous InputFrame plus human-readable decision tag."""
+    if sim.phase == GamePhase.STAGE_CLEAR:
+        p = sim.player
+        if sim.pickups:
+            best = min(sim.pickups, key=lambda item: distance(p.x, p.y, item.x, item.y))
+            dx = best.x - p.x
+            dy = best.y - p.y
+            d = math.hypot(dx, dy)
+            if d > 4.0:
+                return (
+                    InputFrame(move_x=dx / d, move_y=dy / d, fire=False),
+                    f"collect_{best.pickup_id}",
+                )
+        return InputFrame(fire=False), "stage_clear_idle"
     if sim.phase != GamePhase.PLAYING:
         return InputFrame(fire=False), "idle"
 

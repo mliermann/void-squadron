@@ -2042,7 +2042,6 @@ class VoidSquadronWindow(arcade.Window):
                 ptex = pframes[int(phase) % len(pframes)]
             else:
                 ptex = self._textures.get(f"pickup:{item.pickup_id}")
-            arcade.draw_circle_outline(ix, iy, 12.5 * scale, (56, 189, 248, 125), max(1, round(scale)))
             if ptex:
                 arcade.draw_texture_rect(ptex, arcade.XYWH(ix, iy, 20 * scale, 20 * scale), pixelated=True)
             else:
