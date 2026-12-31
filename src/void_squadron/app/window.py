@@ -999,6 +999,35 @@ class VoidSquadronWindow(arcade.Window):
                 )
             )
 
+    def _spawn_particle(
+        self,
+        x: float,
+        y: float,
+        vx: float,
+        vy: float,
+        size: float,
+        color: tuple[int, int, int],
+        life: float,
+        is_ring: bool = False,
+        is_implosion: bool = False,
+    ) -> None:
+        if len(self._particles) >= MAX_PARTICLES:
+            return
+        self._particles.append(
+            Particle(
+                x=x,
+                y=y,
+                vx=vx,
+                vy=vy,
+                size=size,
+                life=life,
+                max_life=life,
+                color=color,
+                is_ring=is_ring,
+                is_implosion=is_implosion,
+            )
+        )
+
     def _update_particles(self, dt: float) -> None:
         if not self._particles:
             return
@@ -1119,17 +1148,19 @@ class VoidSquadronWindow(arcade.Window):
                 self._toast_color = COLOR_EMERALD
             elif ev.kind == EventKind.ASTEROID_GLANCE:
                 for _ in range(4):
-                    ang = random.uniform(0.0, math.tau)
-                    speed = random.uniform(70.0, 190.0)
-                    spark_color = random.choice(((255, 255, 255), (251, 191, 36), (251, 146, 60)))
+                    ang = self._fx_rng.uniform(0.0, math.tau)
+                    speed = self._fx_rng.uniform(70.0, 190.0)
+                    spark_color = self._fx_rng.choice(
+                        ((255, 255, 255), (251, 191, 36), (251, 146, 60))
+                    )
                     self._spawn_particle(
                         ev.x,
                         ev.y,
                         vx=math.cos(ang) * speed,
                         vy=math.sin(ang) * speed,
-                        size=random.uniform(1.2, 2.2),
+                        size=self._fx_rng.uniform(1.2, 2.2),
                         color=spark_color,
-                        life=random.uniform(0.12, 0.28),
+                        life=self._fx_rng.uniform(0.12, 0.28),
                     )
             elif ev.kind == EventKind.GAME_OVER:
                 self._spawn_explosion(sim.player.x, sim.player.y, count=52, speed_max=260.0, palette=player_palette, ring_radius=78.0, life_max=0.9)

@@ -173,7 +173,7 @@ class BackgroundRenderer:
                                 pixelated=True,
                             )
         finally:
-            if self.ctx and prev_scissor is not None:
+            if self.ctx:
                 self.ctx.scissor = prev_scissor
 
     def _draw_nebula(self, neb: NebulaPatch, sx: float, sy: float, scale: float) -> None:
